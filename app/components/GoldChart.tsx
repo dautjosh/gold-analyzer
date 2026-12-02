@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -27,7 +28,7 @@ const timeframes = ["M5", "M15", "M30", "H1", "H4", "D1"];
 export default function GoldChart() {
   const chartContainer = useRef<HTMLDivElement>(null);
   const [timeframe, setTimeframe] = useState("M15");
-  const [status, setStatus] = useState("Loading market data...");
+  const [status, setStatus] = useState("Connecting to market data...");
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -44,9 +45,7 @@ export default function GoldChart() {
         vertLines: { color: "#202b3a" },
         horzLines: { color: "#202b3a" },
       },
-      rightPriceScale: {
-        borderColor: "#344052",
-      },
+      rightPriceScale: { borderColor: "#344052" },
       timeScale: {
         borderColor: "#344052",
         timeVisible: true,
@@ -78,10 +77,18 @@ export default function GoldChart() {
     resizeObserver.observe(chartContainer.current);
 
     let cancelled = false;
+    let inFlight = false;
+    let hasLoaded = false;
 
     async function loadCandles() {
-      setLoading(true);
-      setStatus("Connecting to Twelve Data...");
+      if (cancelled || inFlight) return;
+
+      inFlight = true;
+
+      if (!hasLoaded) {
+        setLoading(true);
+        setStatus("Loading real market candles...");
+      }
 
       try {
         const response = await fetch(
@@ -92,7 +99,7 @@ export default function GoldChart() {
         const result: MarketResponse = await response.json();
 
         if (!response.ok || !result.success || !result.candles?.length) {
-          throw new Error(result.error || "No valid market candles received.");
+          throw new Error(result.error || "Market data unavailable.");
         }
 
         const validCandles = result.candles.filter(
@@ -107,7 +114,7 @@ export default function GoldChart() {
         );
 
         if (validCandles.length === 0) {
-          throw new Error("The provider returned no valid candles.");
+          throw new Error("No valid candles received.");
         }
 
         if (cancelled) return;
@@ -122,26 +129,32 @@ export default function GoldChart() {
           }))
         );
 
-        chart.timeScale().fitContent();
+        hasLoaded = true;
+
         setStatus(
-          `LIVE DATA · ${validCandles.length} validated candles · ${timeframe}`
+          `LIVE DATA · ${validCandles.length} candles · ${timeframe} · Updated ${new Date().toLocaleTimeString()}`
         );
       } catch (error) {
         if (!cancelled) {
           setStatus(
-            error instanceof Error ? error.message : "Market data unavailable."
+            error instanceof Error
+              ? `DATA UPDATE FAILED · ${error.message}`
+              : "Market data update failed."
           );
-          series.setData([]);
         }
       } finally {
+        inFlight = false;
         if (!cancelled) setLoading(false);
       }
     }
 
     loadCandles();
 
+    const refreshTimer = window.setInterval(loadCandles, 30000);
+
     return () => {
       cancelled = true;
+      window.clearInterval(refreshTimer);
       resizeObserver.disconnect();
       chart.remove();
     };
@@ -171,7 +184,7 @@ export default function GoldChart() {
         <div>
           <h2 style={{ margin: 0, fontSize: 19 }}>XAU/USD Live Chart</h2>
           <p style={{ color: "#93a0b2", fontSize: 12, margin: "5px 0 0" }}>
-            Twelve Data · Real market candles
+            Twelve Data · Automatic refresh every 30 seconds
           </p>
         </div>
 
@@ -212,4 +225,4 @@ export default function GoldChart() {
       </p>
     </section>
   );
-          }
+}
