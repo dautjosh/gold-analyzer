@@ -89,7 +89,7 @@ export default function LiveAnalysis() {
   ];
 
   return (
-    <section className="w-full space-y-5 rounded-xl border border-white/10 bg-[#111318] p-4 text-white">
+    <section className="live-analysis">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">Live Gold Analysis</h2>
