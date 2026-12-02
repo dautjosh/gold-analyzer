@@ -1,0 +1,281 @@
+
+import { NextRequest, NextResponse } from "next/server";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const API_URL = "https://api.twelvedata.com/time_series";
+const SYMBOL = "XAU/USD";
+const MAX_OUTPUT_SIZE = 500;
+
+const INTERVALS = {
+  M5: { api: "5min", seconds: 300 },
+  M15: { api: "15min", seconds: 900 },
+  M30: { api: "30min", seconds: 1800 },
+  H1: { api: "1h", seconds: 3600 },
+  H4: { api: "4h", seconds: 14400 },
+  D1: { api: "1day", seconds: 86400 },
+} as const;
+
+type Timeframe = keyof typeof INTERVALS;
+
+interface ProviderCandle {
+  datetime: string;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  volume?: string;
+}
+
+interface ProviderResponse {
+  meta?: {
+    symbol?: string;
+    interval?: string;
+    currency_base?: string;
+    currency_quote?: string;
+  };
+  values?: ProviderCandle[];
+  status?: string;
+  code?: number;
+  message?: string;
+}
+
+function errorResponse(
+  message: string,
+  status: number
+) {
+  return NextResponse.json(
+    {
+      success: false,
+      error: message,
+      provider: "Twelve Data",
+      timestamp: new Date().toISOString(),
+    },
+    {
+      status,
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    }
+  );
+}
+
+function parseDate(value: string): number | null {
+  const normalized = value.includes("T")
+    ? value
+    : value.includes(" ")
+      ? value.replace(" ", "T")
+      : `${value}T00:00:00`;
+
+  const timestamp = Date.parse(`${normalized}Z`);
+
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function validNumber(value: string | undefined): number | null {
+  if (value === undefined || value.trim() === "") {
+    return null;
+  }
+
+  const number = Number(value);
+
+  return Number.isFinite(number) ? number : null;
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const apiKey = process.env.TWELVE_DATA_API_KEY;
+
+    if (!apiKey) {
+      return errorResponse(
+        "Market data configuration is missing.",
+        503
+      );
+    }
+
+    const requestedTimeframe =
+      request.nextUrl.searchParams.get("timeframe") || "M15";
+
+    if (
+      !Object.prototype.hasOwnProperty.call(
+        INTERVALS,
+        requestedTimeframe
+      )
+    ) {
+      return errorResponse(
+        "Unsupported timeframe. Use M5, M15, M30, H1, H4 or D1.",
+        400
+      );
+    }
+
+    const timeframe = requestedTimeframe as Timeframe;
+    const interval = INTERVALS[timeframe];
+
+    const url = new URL(API_URL);
+
+    url.searchParams.set("symbol", SYMBOL);
+    url.searchParams.set("interval", interval.api);
+    url.searchParams.set("outputsize", String(MAX_OUTPUT_SIZE));
+    url.searchParams.set("timezone", "UTC");
+    url.searchParams.set("format", "JSON");
+
+    const response = await fetch(url.toString(), {
+      method: "GET",
+      headers: {
+        Authorization: `apikey ${apiKey}`,
+        Accept: "application/json",
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!response.ok) {
+      return errorResponse(
+        "The market data provider is temporarily unavailable.",
+        502
+      );
+    }
+
+    const data = await response.json() as ProviderResponse;
+
+    if (data.status === "error" || !data.values) {
+      const message = data.message || "No market data returned.";
+
+      const status =
+        data.code === 401 || data.code === 403
+          ? 502
+          : 503;
+
+      return errorResponse(
+        `Twelve Data: ${message}`,
+        status
+      );
+    }
+
+    if (
+      data.meta?.symbol &&
+      data.meta.symbol.toUpperCase() !== SYMBOL
+    ) {
+      return errorResponse(
+        "The provider returned an unexpected instrument.",
+        502
+      );
+    }
+
+    if (data.values.length < 2) {
+      return errorResponse(
+        "Insufficient historical candles for analysis.",
+        503
+      );
+    }
+
+    const candles = [];
+
+    for (const item of data.values) {
+      const time = parseDate(item.datetime);
+
+      const open = validNumber(item.open);
+      const high = validNumber(item.high);
+      const low = validNumber(item.low);
+      const close = validNumber(item.close);
+
+      if (
+        time === null ||
+        open === null ||
+        high === null ||
+        low === null ||
+        close === null ||
+        time > Date.now() + 60000 ||
+        Math.min(open, high, low, close) <= 0 ||
+        high < Math.max(open, close, low) ||
+        low > Math.min(open, close, high)
+      ) {
+        return errorResponse(
+          "Invalid or inconsistent OHLC data received.",
+          502
+        );
+      }
+
+      const volume = validNumber(item.volume);
+
+      candles.push({
+        time: Math.floor(time / 1000),
+        open,
+        high,
+        low,
+        close,
+        volume:
+          volume !== null && volume >= 0
+            ? volume
+            : null,
+      });
+    }
+
+    candles.sort((a, b) => a.time - b.time);
+
+    for (let i = 1; i < candles.length; i++) {
+      if (candles[i].time <= candles[i - 1].time) {
+        return errorResponse(
+          "Duplicate or out-of-order candle timestamps detected.",
+          502
+        );
+      }
+    }
+
+    const latest = candles[candles.length - 1];
+
+    const retrievedAt = new Date();
+    const ageSeconds = Math.max(
+      0,
+      Math.floor(retrievedAt.getTime() / 1000) - latest.time
+    );
+
+    const isFresh =
+      ageSeconds <= interval.seconds * 3;
+
+    return NextResponse.json(
+      {
+        success: true,
+        provider: "Twelve Data",
+        symbol: SYMBOL,
+        timeframe,
+        interval: interval.api,
+        currency: "USD",
+        retrievedAt: retrievedAt.toISOString(),
+        latestCandleAt: new Date(
+          latest.time * 1000
+        ).toISOString(),
+        latestCandleAgeSeconds: ageSeconds,
+        dataStatus: isFresh ? "FRESH" : "STALE",
+        candleCount: candles.length,
+        volumeType: "PROVIDER_REPORTED_VOLUME",
+        volumeAvailability: candles.some(
+          (candle) => candle.volume !== null
+        ),
+        candles,
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
+    );
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "";
+
+    if (message.includes("Timeout")) {
+      return errorResponse(
+        "Market data request timed out. Please retry.",
+        504
+      );
+    }
+
+    return errorResponse(
+      "Unable to retrieve market data. Please try again.",
+      502
+    );
+  }
+        }
