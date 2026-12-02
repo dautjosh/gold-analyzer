@@ -1,4 +1,5 @@
 
+import GoldChart from "./components/GoldChart";
 import LiveAnalysis from "./components/LiveAnalysis";
 
 export default function Home() {
@@ -15,9 +16,11 @@ export default function Home() {
         <section className="page-heading">
           <h1>Gold Market Dashboard</h1>
           <p>
-            XAU/USD technical analysis powered by validated market data.
+            XAU/USD market intelligence powered by validated live data.
           </p>
         </section>
+
+        <GoldChart />
 
         <LiveAnalysis />
 
