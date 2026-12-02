@@ -21,6 +21,24 @@ export type IndicatorResult = {
   status: "READY" | "INSUFFICIENT_DATA";
 };
 
+const MIN_CANDLES = 200;
+const PERIOD = 14;
+
+function emptyResult(): IndicatorResult {
+  return {
+    ema20: null,
+    ema50: null,
+    ema200: null,
+    rsi14: null,
+    macd: null,
+    macdSignal: null,
+    macdHistogram: null,
+    atr14: null,
+    adx14: null,
+    status: "INSUFFICIENT_DATA",
+  };
+}
+
 function isValidCandle(c: Candle): boolean {
   return (
     Number.isFinite(c.time) &&
@@ -33,15 +51,19 @@ function isValidCandle(c: Candle): boolean {
   );
 }
 
-function emaSeries(values: number[], period: number): (number | null)[] {
+function emaSeries(
+  values: number[],
+  period: number
+): (number | null)[] {
   const result: (number | null)[] = Array(values.length).fill(null);
 
   if (values.length < period) return result;
 
   const multiplier = 2 / (period + 1);
-  let previous = values
-    .slice(0, period)
-    .reduce((sum, value) => sum + value, 0) / period;
+
+  let previous =
+    values.slice(0, period).reduce((sum, value) => sum + value, 0) /
+    period;
 
   result[period - 1] = previous;
 
@@ -56,7 +78,10 @@ function emaSeries(values: number[], period: number): (number | null)[] {
   return result;
 }
 
-function rsiWilder(values: number[], period = 14): number | null {
+function rsiWilder(
+  values: number[],
+  period = PERIOD
+): number | null {
   if (values.length <= period) return null;
 
   let gains = 0;
@@ -64,6 +89,7 @@ function rsiWilder(values: number[], period = 14): number | null {
 
   for (let i = 1; i <= period; i++) {
     const change = values[i] - values[i - 1];
+
     gains += Math.max(change, 0);
     losses += Math.max(-change, 0);
   }
@@ -75,41 +101,48 @@ function rsiWilder(values: number[], period = 14): number | null {
     const change = values[i] - values[i - 1];
 
     averageGain =
-      (averageGain * (period - 1) + Math.max(change, 0)) / period;
+      (averageGain * (period - 1) + Math.max(change, 0)) /
+      period;
 
     averageLoss =
-      (averageLoss * (period - 1) + Math.max(-change, 0)) / period;
+      (averageLoss * (period - 1) + Math.max(-change, 0)) /
+      period;
   }
 
-  if (averageLoss === 0) {
-    return averageGain === 0 ? 50 : 100;
-  }
+  if (averageGain === 0 && averageLoss === 0) return 50;
+  if (averageLoss === 0) return 100;
+  if (averageGain === 0) return 0;
 
   const rs = averageGain / averageLoss;
+
   return 100 - 100 / (1 + rs);
 }
 
-function trueRanges(candles: Candle[]): number[] {
-  return candles.map((c, i) => {
-    if (i === 0) return c.high - c.low;
+function calculateTrueRanges(candles: Candle[]): number[] {
+  const ranges = Array(candles.length).fill(0);
 
+  for (let i = 1; i < candles.length; i++) {
+    const current = candles[i];
     const previousClose = candles[i - 1].close;
 
-    return Math.max(
-      c.high - c.low,
-      Math.abs(c.high - previousClose),
-      Math.abs(c.low - previousClose)
+    ranges[i] = Math.max(
+      current.high - current.low,
+      Math.abs(current.high - previousClose),
+      Math.abs(current.low - previousClose)
     );
-  });
+  }
+
+  return ranges;
 }
 
 function atrWilder(
   candles: Candle[],
-  period = 14
+  period = PERIOD
 ): number | null {
   if (candles.length < period + 1) return null;
 
-  const ranges = trueRanges(candles);
+  const ranges = calculateTrueRanges(candles);
+
   let atr =
     ranges.slice(1, period + 1).reduce((a, b) => a + b, 0) /
     period;
@@ -123,51 +156,65 @@ function atrWilder(
 
 function adxWilder(
   candles: Candle[],
-  period = 14
+  period = PERIOD
 ): number | null {
   if (candles.length < period * 2 + 1) return null;
 
-  const plusDM: number[] = [];
-  const minusDM: number[] = [];
-  const ranges = trueRanges(candles);
+  const ranges = calculateTrueRanges(candles);
+
+  const plusDM = Array(candles.length).fill(0);
+  const minusDM = Array(candles.length).fill(0);
 
   for (let i = 1; i < candles.length; i++) {
     const upMove = candles[i].high - candles[i - 1].high;
     const downMove = candles[i - 1].low - candles[i].low;
 
-    plusDM.push(
-      upMove > downMove && upMove > 0 ? upMove : 0
-    );
+    plusDM[i] =
+      upMove > downMove && upMove > 0 ? upMove : 0;
 
-    minusDM.push(
-      downMove > upMove && downMove > 0 ? downMove : 0
-    );
+    minusDM[i] =
+      downMove > upMove && downMove > 0 ? downMove : 0;
   }
 
-  let tr = ranges.slice(1, period + 1).reduce((a, b) => a + b, 0);
-  let plus = plusDM.slice(0, period).reduce((a, b) => a + b, 0);
-  let minus = minusDM.slice(0, period).reduce((a, b) => a + b, 0);
+  let smoothedTR =
+    ranges.slice(1, period + 1).reduce((a, b) => a + b, 0);
+
+  let smoothedPlus =
+    plusDM.slice(1, period + 1).reduce((a, b) => a + b, 0);
+
+  let smoothedMinus =
+    minusDM.slice(1, period + 1).reduce((a, b) => a + b, 0);
 
   const dxValues: number[] = [];
 
-  for (let i = period; i < plusDM.length; i++) {
+  for (let i = period; i < candles.length; i++) {
     if (i > period) {
-      tr = tr - tr / period + ranges[i + 1];
-      plus = plus - plus / period + plusDM[i];
-      minus = minus - minus / period + minusDM[i];
+      smoothedTR =
+        smoothedTR - smoothedTR / period + ranges[i];
+
+      smoothedPlus =
+        smoothedPlus - smoothedPlus / period + plusDM[i];
+
+      smoothedMinus =
+        smoothedMinus - smoothedMinus / period + minusDM[i];
     }
 
-    if (tr <= 0) continue;
+    if (smoothedTR <= 0) {
+      dxValues.push(0);
+      continue;
+    }
 
-    const plusDI = (100 * plus) / tr;
-    const minusDI = (100 * minus) / tr;
+    const plusDI = (100 * smoothedPlus) / smoothedTR;
+    const minusDI = (100 * smoothedMinus) / smoothedTR;
+
     const denominator = plusDI + minusDI;
 
-    dxValues.push(
+    const dx =
       denominator === 0
         ? 0
-        : (100 * Math.abs(plusDI - minusDI)) / denominator
-    );
+        : (100 * Math.abs(plusDI - minusDI)) / denominator;
+
+    dxValues.push(dx);
   }
 
   if (dxValues.length < period) return null;
@@ -186,37 +233,39 @@ function adxWilder(
 export function calculateIndicators(
   input: Candle[]
 ): IndicatorResult {
+  if (!Array.isArray(input)) return emptyResult();
+
   const candles = [...input]
     .filter(isValidCandle)
     .sort((a, b) => a.time - b.time);
 
-  const closes = candles.map((c) => c.close);
-
-  if (closes.length < 200) {
-    return {
-      ema20: null,
-      ema50: null,
-      ema200: null,
-      rsi14: null,
-      macd: null,
-      macdSignal: null,
-      macdHistogram: null,
-      atr14: null,
-      adx14: null,
-      status: "INSUFFICIENT_DATA",
-    };
+  if (candles.length < MIN_CANDLES) {
+    return emptyResult();
   }
 
-  const ema20Series = emaSeries(closes, 20);
-  const ema50Series = emaSeries(closes, 50);
-  const ema200Series = emaSeries(closes, 200);
+  // Reject duplicate or non-increasing timestamps.
+  for (let i = 1; i < candles.length; i++) {
+    if (candles[i].time <= candles[i - 1].time) {
+      return emptyResult();
+    }
+  }
+
+  const closes = candles.map((c) => c.close);
+
+  const ema20 = emaSeries(closes, 20);
+  const ema50 = emaSeries(closes, 50);
+  const ema200 = emaSeries(closes, 200);
 
   const ema12 = emaSeries(closes, 12);
   const ema26 = emaSeries(closes, 26);
 
   const macdSeries = closes.map((_, i) => {
-    if (ema12[i] === null || ema26[i] === null) return null;
-    return ema12[i]! - ema26[i]!;
+    const fast = ema12[i];
+    const slow = ema26[i];
+
+    if (fast === null || slow === null) return null;
+
+    return fast - slow;
   });
 
   const validMacd = macdSeries.filter(
@@ -224,13 +273,17 @@ export function calculateIndicators(
   );
 
   const signalSeries = emaSeries(validMacd, 9);
+
   const macd = validMacd.at(-1) ?? null;
   const macdSignal = signalSeries.at(-1) ?? null;
 
-  return {
-    ema20: ema20Series.at(-1) ?? null,
-    ema50: ema50Series.at(-1) ?? null,
-    ema200: ema200Series.at(-1) ?? null,
+  const atr14 = atrWilder(candles);
+  const adx14 = adxWilder(candles);
+
+  const results: IndicatorResult = {
+    ema20: ema20.at(-1) ?? null,
+    ema50: ema50.at(-1) ?? null,
+    ema200: ema200.at(-1) ?? null,
     rsi14: rsiWilder(closes),
     macd,
     macdSignal,
@@ -238,8 +291,21 @@ export function calculateIndicators(
       macd !== null && macdSignal !== null
         ? macd - macdSignal
         : null,
-    atr14: atrWilder(candles),
-    adx14: adxWilder(candles),
+    atr14,
+    adx14,
     status: "READY",
   };
+
+  // Do not report READY if a required calculation failed.
+  if (
+    Object.entries(results).some(
+      ([key, value]) =>
+        key !== "status" &&
+        (typeof value !== "number" || !Number.isFinite(value))
+    )
+  ) {
+    return emptyResult();
+  }
+
+  return results;
 }
