@@ -1,5 +1,5 @@
-import "./live-analysis.css";
 "use client";
+import "./live-analysis.css";
 
 import { useCallback, useEffect, useState } from "react";
 import {
