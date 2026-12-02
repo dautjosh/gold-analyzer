@@ -150,11 +150,10 @@ export default function GoldChart() {
 
     loadCandles();
 
-    const refreshTimer = window.setInterval(loadCandles, 30000);
+  
 
     return () => {
       cancelled = true;
-      window.clearInterval(refreshTimer);
       resizeObserver.disconnect();
       chart.remove();
     };
