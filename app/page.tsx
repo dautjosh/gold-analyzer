@@ -1,8 +1,15 @@
 
+"use client";
+
+import { useState } from "react";
 import GoldChart from "./components/GoldChart";
 import LiveAnalysis from "./components/LiveAnalysis";
 
+export type Timeframe = "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
+
 export default function Home() {
+  const [timeframe, setTimeframe] = useState<Timeframe>("M5");
+
   return (
     <main className="dashboard">
       <header className="topbar">
@@ -20,9 +27,25 @@ export default function Home() {
           </p>
         </section>
 
-        <GoldChart />
+        <section className="timeframe-control">
+          <h3>SELECT MARKET TIMEFRAME</h3>
+          <div className="timeframe-buttons">
+            {(["M5", "M15", "M30", "H1", "H4", "D1"] as Timeframe[]).map((tf) => (
+              <button
+                key={tf}
+                onClick={() => setTimeframe(tf)}
+                className={timeframe === tf ? "active" : ""}
+              >
+                {tf}
+              </button>
+            ))}
+          </div>
+          <p>Both chart and analysis use the selected timeframe.</p>
+        </section>
 
-        <LiveAnalysis />
+        <GoldChart timeframe={timeframe} />
+
+        <LiveAnalysis timeframe={timeframe} />
 
         <footer className="footer">
           GOLD AI ANALYZER · XAU/USD MARKET INTELLIGENCE
