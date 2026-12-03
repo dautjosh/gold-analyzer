@@ -57,9 +57,11 @@ type Swing = {
 
 const SWING_LENGTH = 3;
 const MIN_CANDLES = 30;
-const MAX_EVENTS = 50;
 const ATR_PERIOD = 14;
-const GAP_ATR_MULTIPLIER = 0.05;
+
+const GAP_ATR_MULTIPLIER = 0.08;
+const SWEEP_ATR_TOLERANCE = 0.02;
+const ORDER_BLOCK_LOOKBACK = 10;
 
 function validCandle(c: SMCCandle): boolean {
   return (
@@ -68,6 +70,8 @@ function validCandle(c: SMCCandle): boolean {
     Number.isFinite(c.high) &&
     Number.isFinite(c.low) &&
     Number.isFinite(c.close) &&
+    c.time > 0 &&
+    c.low > 0 &&
     c.high >= c.low &&
     c.high >= Math.max(c.open, c.close) &&
     c.low <= Math.min(c.open, c.close)
@@ -91,11 +95,18 @@ function calculateATR(candles: SMCCandle[]): number {
   }
 
   const recent = ranges.slice(-ATR_PERIOD);
-  if (recent.length === 0) return 0;
 
-  return recent.reduce((sum, value) => sum + value, 0) / recent.length;
+  if (recent.length < ATR_PERIOD) {
+    return 0;
+  }
+
+  return (
+    recent.reduce((sum, value) => sum + value, 0) /
+    recent.length
+  );
 }
 
+// Confirm swing points only after the required right-side candles exist.
 function findSwings(candles: SMCCandle[]) {
   const highs: Swing[] = [];
   const lows: Swing[] = [];
@@ -107,8 +118,15 @@ function findSwings(candles: SMCCandle[]) {
   ) {
     const candidate = candles[i];
 
-    const left = candles.slice(i - SWING_LENGTH, i);
-    const right = candles.slice(i + 1, i + SWING_LENGTH + 1);
+    const left = candles.slice(
+      i - SWING_LENGTH,
+      i
+    );
+
+    const right = candles.slice(
+      i + 1,
+      i + SWING_LENGTH + 1
+    );
 
     const isHigh =
       left.every((c) => candidate.high > c.high) &&
@@ -144,126 +162,158 @@ function detectStructure(
   lows: Swing[]
 ): StructureEvent[] {
   const events: StructureEvent[] = [];
+
   const brokenHighs = new Set<number>();
   const brokenLows = new Set<number>();
 
-  let trend: "BULLISH" | "BEARISH" | "RANGING" = "RANGING";
+  let trend: "BULLISH" | "BEARISH" | "RANGING" =
+    "RANGING";
 
   for (let i = 1; i < candles.length; i++) {
     const current = candles[i];
     const previous = candles[i - 1];
 
     const availableHighs = highs.filter(
-      (s) => s.confirmedAt < i && !brokenHighs.has(s.index)
+      (s) =>
+        s.confirmedAt < i &&
+        !brokenHighs.has(s.index)
     );
 
     const availableLows = lows.filter(
-      (s) => s.confirmedAt < i && !brokenLows.has(s.index)
+      (s) =>
+        s.confirmedAt < i &&
+        !brokenLows.has(s.index)
     );
 
-    const high = availableHighs[availableHighs.length - 1];
-    const low = availableLows[availableLows.length - 1];
+    const latestHigh =
+      availableHighs[availableHighs.length - 1];
+
+    const latestLow =
+      availableLows[availableLows.length - 1];
 
     const bullishBreak =
-      high &&
-      previous.close <= high.price &&
-      current.close > high.price;
+      latestHigh !== undefined &&
+      previous.close <= latestHigh.price &&
+      current.close > latestHigh.price;
 
     const bearishBreak =
-      low &&
-      previous.close >= low.price &&
-      current.close < low.price;
+      latestLow !== undefined &&
+      previous.close >= latestLow.price &&
+      current.close < latestLow.price;
 
-    if (bullishBreak && high) {
-      const type = trend === "BEARISH" ? "CHoCH" : "BOS";
+    // Avoid recording contradictory breaks on the same candle.
+    if (bullishBreak && bearishBreak) {
+      continue;
+    }
+
+    if (bullishBreak && latestHigh) {
+      const type =
+        trend === "BEARISH" ? "CHoCH" : "BOS";
 
       events.push({
         type,
         direction: "BULLISH",
-        price: high.price,
+        price: latestHigh.price,
         time: current.time,
       });
 
-      brokenHighs.add(high.index);
+      brokenHighs.add(latestHigh.index);
       trend = "BULLISH";
-    } else if (bearishBreak && low) {
-      const type = trend === "BULLISH" ? "CHoCH" : "BOS";
+    } else if (bearishBreak && latestLow) {
+      const type =
+        trend === "BULLISH" ? "CHoCH" : "BOS";
 
       events.push({
         type,
         direction: "BEARISH",
-        price: low.price,
+        price: latestLow.price,
         time: current.time,
       });
 
-      brokenLows.add(low.index);
+      brokenLows.add(latestLow.index);
       trend = "BEARISH";
     }
   }
 
-  return events.slice(-MAX_EVENTS);
+  return events;
 }
 
 function detectLiquiditySweeps(
   candles: SMCCandle[],
   highs: Swing[],
-  lows: Swing[]
+  lows: Swing[],
+  atr: number
 ): LiquiditySweep[] {
   const sweeps: LiquiditySweep[] = [];
+
   const sweptHighs = new Set<number>();
   const sweptLows = new Set<number>();
 
   for (let i = 1; i < candles.length; i++) {
     const candle = candles[i];
 
-    for (const swing of highs) {
-      if (
-        swing.confirmedAt >= i ||
-        sweptHighs.has(swing.index)
-      ) {
-        continue;
-      }
+    // Use only the most recent confirmed unswept swing high.
+    const availableHighs = highs.filter(
+      (s) =>
+        s.confirmedAt < i &&
+        !sweptHighs.has(s.index)
+    );
+
+    const latestHigh =
+      availableHighs[availableHighs.length - 1];
+
+    if (latestHigh) {
+      const penetration =
+        candle.high - latestHigh.price;
 
       if (
-        candle.high > swing.price &&
-        candle.close < swing.price
+        penetration > 0 &&
+        penetration <= Math.max(atr * 0.02, 0.01) &&
+        candle.close < latestHigh.price
       ) {
         sweeps.push({
           direction: "BEARISH",
-          level: swing.price,
+          level: latestHigh.price,
           time: candle.time,
           wick: candle.high,
         });
 
-        sweptHighs.add(swing.index);
+        sweptHighs.add(latestHigh.index);
       }
     }
 
-    for (const swing of lows) {
-      if (
-        swing.confirmedAt >= i ||
-        sweptLows.has(swing.index)
-      ) {
-        continue;
-      }
+    // Use only the most recent confirmed unswept swing low.
+    const availableLows = lows.filter(
+      (s) =>
+        s.confirmedAt < i &&
+        !sweptLows.has(s.index)
+    );
+
+    const latestLow =
+      availableLows[availableLows.length - 1];
+
+    if (latestLow) {
+      const penetration =
+        latestLow.price - candle.low;
 
       if (
-        candle.low < swing.price &&
-        candle.close > swing.price
+        penetration > 0 &&
+        penetration <= Math.max(atr * 0.02, 0.01) &&
+        candle.close > latestLow.price
       ) {
         sweeps.push({
           direction: "BULLISH",
-          level: swing.price,
+          level: latestLow.price,
           time: candle.time,
           wick: candle.low,
         });
 
-        sweptLows.add(swing.index);
+        sweptLows.add(latestLow.index);
       }
     }
   }
 
-  return sweeps.slice(-MAX_EVENTS);
+  return sweeps;
 }
 
 function detectFairValueGaps(
@@ -277,14 +327,20 @@ function detectFairValueGaps(
     const middle = candles[i - 1];
     const current = candles[i];
 
-    // Bullish imbalance
-    if (current.low - first.high >= minimumGap) {
+    // Bullish FVG: three-candle upward imbalance.
+    const bullishGap = current.low - first.high;
+
+    if (
+      bullishGap >= minimumGap &&
+      middle.close > middle.open
+    ) {
       const bottom = first.high;
       const top = current.low;
 
+      // Full mitigation means price has crossed the entire zone.
       const mitigated = candles
         .slice(i + 1)
-        .some((c) => c.low <= top);
+        .some((c) => c.low <= bottom);
 
       gaps.push({
         direction: "BULLISH",
@@ -296,14 +352,19 @@ function detectFairValueGaps(
       });
     }
 
-    // Bearish imbalance
-    if (first.low - current.high >= minimumGap) {
+    // Bearish FVG: three-candle downward imbalance.
+    const bearishGap = first.low - current.high;
+
+    if (
+      bearishGap >= minimumGap &&
+      middle.close < middle.open
+    ) {
       const bottom = current.high;
       const top = first.low;
 
       const mitigated = candles
         .slice(i + 1)
-        .some((c) => c.high >= bottom);
+        .some((c) => c.high >= top);
 
       gaps.push({
         direction: "BEARISH",
@@ -316,7 +377,21 @@ function detectFairValueGaps(
     }
   }
 
-  return gaps.slice(-MAX_EVENTS);
+  // Remove exact duplicate detections.
+  const unique = new Map<string, FairValueGap>();
+
+  for (const gap of gaps) {
+    const key = [
+      gap.direction,
+      gap.time,
+      gap.top.toFixed(5),
+      gap.bottom.toFixed(5),
+    ].join("|");
+
+    unique.set(key, gap);
+  }
+
+  return Array.from(unique.values());
 }
 
 function detectOrderBlocks(
@@ -324,15 +399,30 @@ function detectOrderBlocks(
   structure: StructureEvent[]
 ): OrderBlock[] {
   const blocks: OrderBlock[] = [];
+  const usedCandles = new Set<string>();
 
-  for (const event of structure) {
+  for (let eventNumber = 0; eventNumber < structure.length; eventNumber++) {
+    const event = structure[eventNumber];
+
     const eventIndex = candles.findIndex(
       (c) => c.time === event.time
     );
 
     if (eventIndex < 1) continue;
 
-    const start = Math.max(0, eventIndex - 10);
+    const previousEventIndex =
+      eventNumber > 0
+        ? candles.findIndex(
+            (c) => c.time === structure[eventNumber - 1].time
+          )
+        : -1;
+
+    const start = Math.max(
+      0,
+      eventIndex - ORDER_BLOCK_LOOKBACK,
+      previousEventIndex + 1
+    );
+
     let selected: SMCCandle | undefined;
 
     for (let i = eventIndex - 1; i >= start; i--) {
@@ -351,12 +441,23 @@ function detectOrderBlocks(
 
     if (!selected) continue;
 
+    const key = [
+      event.direction,
+      selected.time,
+      selected.high.toFixed(5),
+      selected.low.toFixed(5),
+    ].join("|");
+
+    if (usedCandles.has(key)) continue;
+
+    usedCandles.add(key);
+
     const mitigated = candles
       .slice(eventIndex + 1)
-      .some(
-        (c) =>
-          c.low <= selected!.high &&
-          c.high >= selected!.low
+      .some((c) =>
+        event.direction === "BULLISH"
+          ? c.low <= selected!.low
+          : c.high >= selected!.high
       );
 
     blocks.push({
@@ -368,10 +469,12 @@ function detectOrderBlocks(
     });
   }
 
-  return blocks.slice(-MAX_EVENTS);
+  return blocks;
 }
 
-export function analyzeSMC(input: SMCCandle[]): SMCAnalysis {
+export function analyzeSMC(
+  input: SMCCandle[]
+): SMCAnalysis {
   const empty: SMCAnalysis = {
     status: "INSUFFICIENT_DATA",
     trend: "UNKNOWN",
@@ -389,18 +492,30 @@ export function analyzeSMC(input: SMCCandle[]): SMCAnalysis {
     .filter(validCandle)
     .sort((a, b) => a.time - b.time);
 
-  if (candles.length < MIN_CANDLES) return empty;
+  if (candles.length < MIN_CANDLES) {
+    return empty;
+  }
 
-  // Duplicate timestamps make candle sequencing ambiguous.
+  // Reject duplicate or non-increasing timestamps.
   for (let i = 1; i < candles.length; i++) {
     if (candles[i].time <= candles[i - 1].time) {
       return empty;
     }
   }
 
-  const { highs, lows } = findSwings(candles);
-  const structure = detectStructure(candles, highs, lows);
   const atr = calculateATR(candles);
+
+  if (!Number.isFinite(atr) || atr <= 0) {
+    return empty;
+  }
+
+  const { highs, lows } = findSwings(candles);
+
+  const structure = detectStructure(
+    candles,
+    highs,
+    lows
+  );
 
   const fairValueGaps = detectFairValueGaps(
     candles,
@@ -410,7 +525,8 @@ export function analyzeSMC(input: SMCCandle[]): SMCAnalysis {
   const liquiditySweeps = detectLiquiditySweeps(
     candles,
     highs,
-    lows
+    lows,
+    atr
   );
 
   const orderBlocks = detectOrderBlocks(
