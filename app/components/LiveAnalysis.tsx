@@ -2,6 +2,7 @@
 "use client";
 
 import { useState } from "react";
+import type { Timeframe } from "../page";
 
 import {
   calculateIndicators,
@@ -19,8 +20,6 @@ import {
   type MarketIntelligence,
 } from "../../lib/market-intelligence";
 
-type Timeframe = "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
-
 type MarketResponse = {
   success: boolean;
   symbol?: string;
@@ -32,15 +31,6 @@ type MarketResponse = {
   error?: string;
   message?: string;
 };
-
-const timeframes: Timeframe[] = [
-  "M5",
-  "M15",
-  "M30",
-  "H1",
-  "H4",
-  "D1",
-];
 
 const panel: React.CSSProperties = {
   background: "#151b27",
@@ -59,17 +49,18 @@ const gold: React.CSSProperties = {
   color: "#e6b84c",
 };
 
-const formatValue = (
-  value: number | null | undefined
-) =>
+const formatValue = (value: number | null | undefined) =>
   value == null || !Number.isFinite(value)
     ? "Unavailable"
     : value.toFixed(2);
 
-export default function LiveAnalysis() {
-  const [timeframe, setTimeframe] =
-    useState<Timeframe>("M15");
+type LiveAnalysisProps = {
+  timeframe: Timeframe;
+};
 
+export default function LiveAnalysis({
+  timeframe,
+}: LiveAnalysisProps) {
   const [indicators, setIndicators] =
     useState<IndicatorResult | null>(null);
 
@@ -82,6 +73,9 @@ export default function LiveAnalysis() {
   const [market, setMarket] =
     useState<MarketResponse | null>(null);
 
+  const [analyzedTimeframe, setAnalyzedTimeframe] =
+    useState<Timeframe | null>(null);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -92,8 +86,10 @@ export default function LiveAnalysis() {
     setError("");
 
     try {
+      const requestedTimeframe = timeframe;
+
       const response = await fetch(
-        `/api/market/candles?timeframe=${timeframe}`,
+        `/api/market/candles?timeframe=${requestedTimeframe}`,
         { cache: "no-store" }
       );
 
@@ -105,9 +101,13 @@ export default function LiveAnalysis() {
         !Array.isArray(data.candles)
       ) {
         throw new Error(
-          data.error ||
-            data.message ||
-            "Market data unavailable."
+          data.error || data.message || "Market data unavailable."
+        );
+      }
+
+      if (data.timeframe !== requestedTimeframe) {
+        throw new Error(
+          `Timeframe mismatch. Requested ${requestedTimeframe}, received ${data.timeframe || "unknown"}.`
         );
       }
 
@@ -117,7 +117,7 @@ export default function LiveAnalysis() {
 
       if (data.dataStatus !== "FRESH") {
         throw new Error(
-          "Market feed is not confirmed fresh. No new directional assessment will be generated."
+          "Market feed is not confirmed fresh. Analysis has been stopped."
         );
       }
 
@@ -134,8 +134,16 @@ export default function LiveAnalysis() {
       const indicatorResult =
         calculateIndicators(orderedCandles);
 
-      const smcResult =
-        analyzeSMC(orderedCandles);
+      const smcResult = analyzeSMC(orderedCandles);
+
+      if (
+        indicatorResult.status !== "READY" ||
+        smcResult.status !== "READY"
+      ) {
+        throw new Error(
+          "Insufficient valid candle history for complete analysis."
+        );
+      }
 
       const intelligenceResult = analyzeMarket({
         indicators: indicatorResult,
@@ -147,11 +155,13 @@ export default function LiveAnalysis() {
       setIndicators(indicatorResult);
       setSmc(smcResult);
       setIntelligence(intelligenceResult);
+      setAnalyzedTimeframe(requestedTimeframe);
     } catch (err) {
       setMarket(null);
       setIndicators(null);
       setSmc(null);
       setIntelligence(null);
+      setAnalyzedTimeframe(null);
 
       setError(
         err instanceof Error
@@ -170,25 +180,15 @@ export default function LiveAnalysis() {
     { name: "RSI 14", value: indicators?.rsi14 },
     { name: "MACD", value: indicators?.macd },
     { name: "MACD SIGNAL", value: indicators?.macdSignal },
-    {
-      name: "MACD HISTOGRAM",
-      value: indicators?.macdHistogram,
-    },
+    { name: "MACD HISTOGRAM", value: indicators?.macdHistogram },
     { name: "ATR 14", value: indicators?.atr14 },
     { name: "ADX 14", value: indicators?.adx14 },
   ];
 
-  const latestStructure =
-    smc?.structure.slice(-5).reverse() ?? [];
-
-  const latestGaps =
-    smc?.fairValueGaps.slice(-5).reverse() ?? [];
-
-  const latestSweeps =
-    smc?.liquiditySweeps.slice(-5).reverse() ?? [];
-
-  const latestBlocks =
-    smc?.orderBlocks.slice(-5).reverse() ?? [];
+  const latestStructure = smc?.structure.slice(-5).reverse() ?? [];
+  const latestGaps = smc?.fairValueGaps.slice(-5).reverse() ?? [];
+  const latestSweeps = smc?.liquiditySweeps.slice(-5).reverse() ?? [];
+  const latestBlocks = smc?.orderBlocks.slice(-5).reverse() ?? [];
 
   const feedStatus =
     market?.dataStatus === "FRESH"
@@ -211,6 +211,9 @@ export default function LiveAnalysis() {
         ? "#fb7185"
         : "#fbbf24";
 
+  const timeframeChanged =
+    analyzedTimeframe !== null && analyzedTimeframe !== timeframe;
+
   return (
     <main
       style={{
@@ -224,8 +227,6 @@ export default function LiveAnalysis() {
         fontFamily: "Arial, sans-serif",
       }}
     >
-      {/* HEADER */}
-
       <div
         style={{
           display: "flex",
@@ -240,7 +241,6 @@ export default function LiveAnalysis() {
           <h2 style={{ fontSize: 22, margin: 0 }}>
             Gold Market Analysis
           </h2>
-
           <p style={{ ...muted, marginTop: 7 }}>
             XAU/USD · Technical, Smart Money and Market Intelligence
           </p>
@@ -256,64 +256,40 @@ export default function LiveAnalysis() {
             background: "#e6b84c",
             color: "#171717",
             fontWeight: 700,
-            cursor: "pointer",
+            cursor: loading ? "not-allowed" : "pointer",
             opacity: loading ? 0.6 : 1,
           }}
         >
-          {loading
-            ? "Loading..."
-            : "↻ Load / Refresh Analysis"}
+          {loading ? "Loading..." : "↻ Load / Refresh Analysis"}
         </button>
       </div>
 
-      {/* TIMEFRAME SELECTOR */}
-
-      <div style={{ marginBottom: 22 }}>
-        <p style={{ ...muted, marginBottom: 10 }}>
-          SELECT TIMEFRAME
-        </p>
-
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 8,
-          }}
-        >
-          {timeframes.map((tf) => (
-            <button
-              key={tf}
-              onClick={() => setTimeframe(tf)}
-              style={{
-                padding: "10px 15px",
-                borderRadius: 8,
-                border:
-                  timeframe === tf
-                    ? "1px solid #e6b84c"
-                    : "1px solid #354157",
-                background:
-                  timeframe === tf
-                    ? "#e6b84c"
-                    : "#182131",
-                color:
-                  timeframe === tf
-                    ? "#151515"
-                    : "#d1d5db",
-                fontWeight: 700,
-                cursor: "pointer",
-              }}
-            >
-              {tf}
-            </button>
-          ))}
-        </div>
-
-        <p style={{ ...muted, marginTop: 9 }}>
-          Changing timeframe does not automatically request new data.
+      <div style={{ ...panel, marginBottom: 20 }}>
+        <p style={muted}>SELECTED SHARED TIMEFRAME</p>
+        <strong style={{ ...gold, fontSize: 24 }}>{timeframe}</strong>
+        <p style={muted}>
+          Chart and analysis use the same selected timeframe.
+          Changing it does not automatically request new analysis data.
         </p>
       </div>
 
-      {/* ERROR */}
+      {timeframeChanged && (
+        <div
+          style={{
+            ...panel,
+            marginBottom: 18,
+            borderColor: "#8b6b2d",
+          }}
+        >
+          <strong style={{ color: "#fbbf24" }}>
+            TIMEFRAME CHANGED · ANALYSIS NEEDS REFRESH
+          </strong>
+          <p style={muted}>
+            The displayed calculations belong to {analyzedTimeframe}.
+            Press Load / Refresh Analysis to calculate {timeframe}.
+          </p>
+        </div>
+      )}
 
       {error && (
         <div
@@ -330,19 +306,9 @@ export default function LiveAnalysis() {
         </div>
       )}
 
-      {/* INITIAL STATE */}
-
       {!market && !loading && (
-        <div
-          style={{
-            ...panel,
-            marginBottom: 20,
-          }}
-        >
-          <strong style={gold}>
-            Analysis awaiting market data
-          </strong>
-
+        <div style={{ ...panel, marginBottom: 20 }}>
+          <strong style={gold}>Analysis awaiting market data</strong>
           <p style={muted}>
             Press Load / Refresh Analysis when your market-data
             allowance is available. No analysis request is made
@@ -353,13 +319,10 @@ export default function LiveAnalysis() {
 
       {market && indicators && (
         <>
-          {/* MARKET INFORMATION */}
-
           <div
             style={{
               display: "grid",
-              gridTemplateColumns:
-                "repeat(auto-fit, minmax(130px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
               gap: 10,
               marginBottom: 22,
             }}
@@ -368,27 +331,19 @@ export default function LiveAnalysis() {
               <p style={muted}>DATA PROVIDER</p>
               <strong>{market.provider || "Unknown"}</strong>
             </div>
-
             <div style={panel}>
               <p style={muted}>INSTRUMENT</p>
               <strong>{market.symbol || "XAU/USD"}</strong>
             </div>
-
             <div style={panel}>
               <p style={muted}>CANDLES</p>
               <strong>{market.candles?.length ?? 0}</strong>
             </div>
-
             <div style={panel}>
               <p style={muted}>FEED STATUS</p>
               <strong
                 style={{
-                  color:
-                    feedStatus === "FRESH"
-                      ? "#4ade80"
-                      : feedStatus === "STALE"
-                        ? "#fbbf24"
-                        : "#a1a1aa",
+                  color: feedStatus === "FRESH" ? "#4ade80" : "#fbbf24",
                 }}
               >
                 {feedStatus}
@@ -396,21 +351,17 @@ export default function LiveAnalysis() {
             </div>
           </div>
 
-          {/* TECHNICAL INDICATORS */}
-
           <h3 style={{ fontSize: 17, marginBottom: 5 }}>
             Technical Indicators
           </h3>
-
           <p style={muted}>
-            Calculated from actual OHLC candles · {timeframe}
+            Calculated from actual OHLC candles · {analyzedTimeframe}
           </p>
 
           <div
             style={{
               display: "grid",
-              gridTemplateColumns:
-                "repeat(auto-fit, minmax(135px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
               gap: 12,
               marginTop: 14,
             }}
@@ -418,13 +369,9 @@ export default function LiveAnalysis() {
             {cards.map((card) => (
               <div
                 key={card.name}
-                style={{
-                  ...panel,
-                  borderTop: "2px solid #bd9238",
-                }}
+                style={{ ...panel, borderTop: "2px solid #bd9238" }}
               >
                 <p style={muted}>{card.name}</p>
-
                 <div
                   style={{
                     ...gold,
@@ -440,16 +387,12 @@ export default function LiveAnalysis() {
             ))}
           </div>
 
-          {/* MARKET INTELLIGENCE */}
-
           <div style={{ marginTop: 30 }}>
             <h3 style={{ fontSize: 19, marginBottom: 5 }}>
               Market Intelligence
             </h3>
-
             <p style={muted}>
-              Rule-based interpretation of technical indicators
-              and market structure.
+              Rule-based interpretation of technical indicators and market structure.
             </p>
 
             <div
@@ -459,48 +402,36 @@ export default function LiveAnalysis() {
                 borderLeft: "3px solid #e6b84c",
               }}
             >
-              {!intelligence ||
-              intelligence.status !== "READY" ? (
+              {!intelligence || intelligence.status !== "READY" ? (
                 <>
                   <strong style={{ color: "#fbbf24" }}>
                     WAIT · ANALYSIS UNAVAILABLE
                   </strong>
-
                   <p style={muted}>
-                    Valid market data and completed indicator
-                    and SMC calculations are required.
+                    Valid market data and completed calculations are required.
                   </p>
                 </>
               ) : (
                 <>
                   <p style={muted}>MARKET BIAS</p>
-
-                  <strong
-                    style={{
-                      fontSize: 25,
-                      color: biasColor,
-                    }}
-                  >
+                  <strong style={{ fontSize: 25, color: biasColor }}>
                     {intelligence.bias}
                   </strong>
 
                   <div
                     style={{
                       display: "grid",
-                      gridTemplateColumns:
-                        "repeat(auto-fit, minmax(130px, 1fr))",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
                       gap: 12,
                       marginTop: 18,
                     }}
                   >
                     <div>
                       <p style={muted}>ASSESSMENT</p>
-
                       <strong style={{ color: actionColor }}>
                         {intelligence.action}
                       </strong>
                     </div>
-
                     <div>
                       <p style={muted}>EVIDENCE STRENGTH</p>
                       <strong>{intelligence.strength}</strong>
@@ -508,62 +439,35 @@ export default function LiveAnalysis() {
                   </div>
 
                   <div style={{ marginTop: 18 }}>
-                    <strong style={{ color: "#4ade80" }}>
-                      Bullish Evidence
-                    </strong>
-
+                    <strong style={{ color: "#4ade80" }}>Bullish Evidence</strong>
                     {intelligence.bullishEvidence.length === 0 ? (
-                      <p style={muted}>
-                        No bullish evidence recorded.
-                      </p>
+                      <p style={muted}>No bullish evidence recorded.</p>
                     ) : (
-                      intelligence.bullishEvidence.map(
-                        (item, index) => (
-                          <p key={index} style={muted}>
-                            • {item}
-                          </p>
-                        )
-                      )
+                      intelligence.bullishEvidence.map((item, index) => (
+                        <p key={index} style={muted}>• {item}</p>
+                      ))
                     )}
                   </div>
 
                   <div style={{ marginTop: 18 }}>
-                    <strong style={{ color: "#fb7185" }}>
-                      Bearish Evidence
-                    </strong>
-
+                    <strong style={{ color: "#fb7185" }}>Bearish Evidence</strong>
                     {intelligence.bearishEvidence.length === 0 ? (
-                      <p style={muted}>
-                        No bearish evidence recorded.
-                      </p>
+                      <p style={muted}>No bearish evidence recorded.</p>
                     ) : (
-                      intelligence.bearishEvidence.map(
-                        (item, index) => (
-                          <p key={index} style={muted}>
-                            • {item}
-                          </p>
-                        )
-                      )
+                      intelligence.bearishEvidence.map((item, index) => (
+                        <p key={index} style={muted}>• {item}</p>
+                      ))
                     )}
                   </div>
 
                   <div style={{ marginTop: 18 }}>
-                    <strong style={{ color: "#fbbf24" }}>
-                      Warnings
-                    </strong>
-
+                    <strong style={{ color: "#fbbf24" }}>Warnings</strong>
                     {intelligence.warnings.length === 0 ? (
-                      <p style={muted}>
-                        No additional warnings.
-                      </p>
+                      <p style={muted}>No additional warnings.</p>
                     ) : (
-                      intelligence.warnings.map(
-                        (item, index) => (
-                          <p key={index} style={muted}>
-                            • {item}
-                          </p>
-                        )
-                      )
+                      intelligence.warnings.map((item, index) => (
+                        <p key={index} style={muted}>• {item}</p>
+                      ))
                     )}
                   </div>
 
@@ -576,7 +480,6 @@ export default function LiveAnalysis() {
                     }}
                   >
                     <strong>Market Interpretation</strong>
-
                     <p style={{ ...muted, marginTop: 8 }}>
                       {intelligence.explanation}
                     </p>
@@ -586,22 +489,18 @@ export default function LiveAnalysis() {
             </div>
 
             <p style={{ ...muted, marginTop: 10 }}>
-              This is a rule-based market assessment, not a
-              validated AI prediction or confirmed trade entry.
-              It does not guarantee market direction.
+              This is a rule-based market assessment, not a validated AI
+              prediction or confirmed trade entry. It does not guarantee
+              market direction.
             </p>
           </div>
-
-          {/* SMART MONEY CONCEPTS */}
 
           <div style={{ marginTop: 30 }}>
             <h3 style={{ fontSize: 19, marginBottom: 5 }}>
               Smart Money Concepts
             </h3>
-
             <p style={muted}>
-              Price-action structure calculated from historical
-              candles · {timeframe}
+              Price-action structure calculated from historical candles · {analyzedTimeframe}
             </p>
 
             <div
@@ -612,10 +511,7 @@ export default function LiveAnalysis() {
                 borderLeft: "3px solid #c89b3c",
               }}
             >
-              <p style={muted}>
-                DETECTED MARKET STRUCTURE
-              </p>
-
+              <p style={muted}>DETECTED MARKET STRUCTURE</p>
               <strong
                 style={{
                   fontSize: 22,
@@ -629,7 +525,6 @@ export default function LiveAnalysis() {
               >
                 {smc?.trend ?? "UNKNOWN"}
               </strong>
-
               <p style={muted}>
                 {smc?.status === "READY"
                   ? `${smc.structure.length} structure events detected`
@@ -637,56 +532,33 @@ export default function LiveAnalysis() {
               </p>
             </div>
 
-            {/* SMC COUNTS */}
-
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns:
-                  "repeat(auto-fit, minmax(140px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
                 gap: 10,
               }}
             >
               {[
-                {
-                  label: "BOS / CHoCH",
-                  value: smc?.structure.length ?? 0,
-                },
-                {
-                  label: "Fair Value Gaps",
-                  value: smc?.fairValueGaps.length ?? 0,
-                },
-                {
-                  label: "Order Blocks",
-                  value: smc?.orderBlocks.length ?? 0,
-                },
-                {
-                  label: "Liquidity Sweeps",
-                  value: smc?.liquiditySweeps.length ?? 0,
-                },
+                { label: "BOS / CHoCH", value: smc?.structure.length ?? 0 },
+                { label: "Fair Value Gaps", value: smc?.fairValueGaps.length ?? 0 },
+                { label: "Order Blocks", value: smc?.orderBlocks.length ?? 0 },
+                { label: "Liquidity Sweeps", value: smc?.liquiditySweeps.length ?? 0 },
               ].map((item) => (
                 <div key={item.label} style={panel}>
                   <p style={muted}>{item.label}</p>
-
                   <strong style={{ ...gold, fontSize: 23 }}>
-                    {smc?.status === "READY"
-                      ? item.value
-                      : "—"}
+                    {smc?.status === "READY" ? item.value : "—"}
                   </strong>
                 </div>
               ))}
             </div>
 
-            {/* STRUCTURE EVENTS */}
-
             <div style={{ marginTop: 18 }}>
               <h4>Recent Structure Events</h4>
-
               <div style={panel}>
                 {latestStructure.length === 0 ? (
-                  <p style={muted}>
-                    No structure breaks detected.
-                  </p>
+                  <p style={muted}>No structure breaks detected.</p>
                 ) : (
                   latestStructure.map((event, index) => (
                     <div
@@ -698,20 +570,14 @@ export default function LiveAnalysis() {
                     >
                       <strong
                         style={{
-                          color:
-                            event.direction === "BULLISH"
-                              ? "#4ade80"
-                              : "#fb7185",
+                          color: event.direction === "BULLISH" ? "#4ade80" : "#fb7185",
                         }}
                       >
                         {event.direction} {event.type}
                       </strong>
-
                       <p style={muted}>
                         Level: {formatValue(event.price)} ·{" "}
-                        {new Date(
-                          event.time * 1000
-                        ).toLocaleString()}
+                        {new Date(event.time * 1000).toLocaleString()}
                       </p>
                     </div>
                   ))
@@ -719,11 +585,8 @@ export default function LiveAnalysis() {
               </div>
             </div>
 
-            {/* FAIR VALUE GAPS */}
-
             <div style={{ marginTop: 18 }}>
               <h4>Fair Value Gaps</h4>
-
               <div style={panel}>
                 {latestGaps.length === 0 ? (
                   <p style={muted}>No gaps detected.</p>
@@ -738,25 +601,17 @@ export default function LiveAnalysis() {
                     >
                       <strong
                         style={{
-                          color:
-                            gap.direction === "BULLISH"
-                              ? "#4ade80"
-                              : "#fb7185",
+                          color: gap.direction === "BULLISH" ? "#4ade80" : "#fb7185",
                         }}
                       >
                         {gap.direction} FVG
                       </strong>
-
                       <p style={muted}>
-                        Zone: {formatValue(gap.bottom)} –{" "}
-                        {formatValue(gap.top)}
+                        Zone: {formatValue(gap.bottom)} – {formatValue(gap.top)}
                       </p>
-
                       <p style={muted}>
                         Midpoint: {formatValue(gap.midpoint)} ·{" "}
-                        {gap.mitigated
-                          ? "Mitigated"
-                          : "Not mitigated"}
+                        {gap.mitigated ? "Mitigated" : "Not mitigated"}
                       </p>
                     </div>
                   ))
@@ -764,16 +619,11 @@ export default function LiveAnalysis() {
               </div>
             </div>
 
-            {/* ORDER BLOCKS */}
-
             <div style={{ marginTop: 18 }}>
               <h4>Order Blocks</h4>
-
               <div style={panel}>
                 {latestBlocks.length === 0 ? (
-                  <p style={muted}>
-                    No order blocks detected.
-                  </p>
+                  <p style={muted}>No order blocks detected.</p>
                 ) : (
                   latestBlocks.map((block, index) => (
                     <div
@@ -785,24 +635,16 @@ export default function LiveAnalysis() {
                     >
                       <strong
                         style={{
-                          color:
-                            block.direction === "BULLISH"
-                              ? "#4ade80"
-                              : "#fb7185",
+                          color: block.direction === "BULLISH" ? "#4ade80" : "#fb7185",
                         }}
                       >
                         {block.direction} ORDER BLOCK
                       </strong>
-
                       <p style={muted}>
-                        Zone: {formatValue(block.low)} –{" "}
-                        {formatValue(block.high)}
+                        Zone: {formatValue(block.low)} – {formatValue(block.high)}
                       </p>
-
                       <p style={muted}>
-                        {block.mitigated
-                          ? "Mitigated"
-                          : "Not mitigated"}
+                        {block.mitigated ? "Mitigated" : "Not mitigated"}
                       </p>
                     </div>
                   ))
@@ -810,16 +652,11 @@ export default function LiveAnalysis() {
               </div>
             </div>
 
-            {/* LIQUIDITY SWEEPS */}
-
             <div style={{ marginTop: 18 }}>
               <h4>Liquidity Sweeps</h4>
-
               <div style={panel}>
                 {latestSweeps.length === 0 ? (
-                  <p style={muted}>
-                    No liquidity sweeps detected.
-                  </p>
+                  <p style={muted}>No liquidity sweeps detected.</p>
                 ) : (
                   latestSweeps.map((sweep, index) => (
                     <div
@@ -831,18 +668,13 @@ export default function LiveAnalysis() {
                     >
                       <strong
                         style={{
-                          color:
-                            sweep.direction === "BULLISH"
-                              ? "#4ade80"
-                              : "#fb7185",
+                          color: sweep.direction === "BULLISH" ? "#4ade80" : "#fb7185",
                         }}
                       >
                         {sweep.direction} LIQUIDITY SWEEP
                       </strong>
-
                       <p style={muted}>
-                        Level: {formatValue(sweep.level)} · Wick:{" "}
-                        {formatValue(sweep.wick)}
+                        Level: {formatValue(sweep.level)} · Wick: {formatValue(sweep.wick)}
                       </p>
                     </div>
                   ))
@@ -851,62 +683,42 @@ export default function LiveAnalysis() {
             </div>
 
             <p style={{ ...muted, marginTop: 16 }}>
-              These are rule-based pattern detections, not proof
-              of institutional activity or guaranteed trading
-              setups. They are not independently validated
-              trading signals.
+              These are rule-based pattern detections, not proof of institutional
+              activity or guaranteed trading setups. They are not independently
+              validated trading signals.
             </p>
           </div>
 
-          {/* CALCULATION STATUS */}
-
           <div style={{ ...panel, marginTop: 20 }}>
             <p style={muted}>CALCULATION STATUS</p>
-
             <strong
               style={{
                 color:
-                  indicators.status === "READY" &&
-                  smc?.status === "READY"
+                  indicators.status === "READY" && smc?.status === "READY"
                     ? "#4ade80"
                     : "#fbbf24",
               }}
             >
-              Indicators: {indicators.status} · SMC:{" "}
-              {smc?.status ?? "UNKNOWN"}
+              Indicators: {indicators.status} · SMC: {smc?.status ?? "UNKNOWN"}
             </strong>
-
             <p style={{ ...muted, marginTop: 12 }}>
               Retrieved:{" "}
               {market.retrievedAt
-                ? new Date(
-                    market.retrievedAt
-                  ).toLocaleString()
+                ? new Date(market.retrievedAt).toLocaleString()
                 : "Not supplied"}
             </p>
           </div>
         </>
       )}
 
-      {/* LOADING */}
-
       {loading && (
-        <div
-          style={{
-            ...panel,
-            textAlign: "center",
-            padding: 25,
-          }}
-        >
+        <div style={{ ...panel, textAlign: "center", padding: 25 }}>
           <p style={gold}>Retrieving market data...</p>
-
           <p style={muted}>
             Calculating indicators, market structure and intelligence.
           </p>
         </div>
       )}
-
-      {/* FOOTER */}
 
       <div
         style={{
