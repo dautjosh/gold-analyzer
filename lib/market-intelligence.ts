@@ -70,13 +70,6 @@ export function analyzeMarket(
     return empty;
   }
 
-  const bullish: string[] = [];
-  const bearish: string[] = [];
-  const warnings: string[] = [];
-
-  let bullishPoints = 0;
-  let bearishPoints = 0;
-
   const {
     ema20,
     ema50,
@@ -103,68 +96,107 @@ export function analyzeMarket(
     return empty;
   }
 
-  // EMA trend alignment
-  if (ema20 > ema50 && ema50 > ema200) {
-    bullishPoints += 2;
-    bullish.push("EMA 20 > EMA 50 > EMA 200: bullish alignment.");
-  } else if (ema20 < ema50 && ema50 < ema200) {
-    bearishPoints += 2;
-    bearish.push("EMA 20 < EMA 50 < EMA 200: bearish alignment.");
-  } else {
-    warnings.push("Moving averages are not fully aligned.");
+  if (
+    rsi14 < 0 ||
+    rsi14 > 100 ||
+    atr14 <= 0 ||
+    adx14 < 0
+  ) {
+    return empty;
   }
 
-  // Price relative to long-term average
+  const bullish: string[] = [];
+  const bearish: string[] = [];
+  const warnings: string[] = [];
+
+  let bullishPoints = 0;
+  let bearishPoints = 0;
+
+  // 1. EMA trend alignment
+  if (ema20 > ema50 && ema50 > ema200) {
+    bullishPoints += 2;
+    bullish.push(
+      "EMA 20 > EMA 50 > EMA 200: bullish alignment."
+    );
+  } else if (ema20 < ema50 && ema50 < ema200) {
+    bearishPoints += 2;
+    bearish.push(
+      "EMA 20 < EMA 50 < EMA 200: bearish alignment."
+    );
+  } else {
+    warnings.push(
+      "Moving averages are not fully aligned."
+    );
+  }
+
+  // 2. Price relative to EMA 200
   if (currentPrice > ema200) {
     bullishPoints++;
     bullish.push("Price is above EMA 200.");
   } else if (currentPrice < ema200) {
     bearishPoints++;
     bearish.push("Price is below EMA 200.");
-  }
-
-  // RSI interpretation
-  if (rsi14 >= 55 && rsi14 < 70) {
-    bullishPoints++;
-    bullish.push("RSI shows positive momentum.");
-  } else if (rsi14 <= 45 && rsi14 > 30) {
-    bearishPoints++;
-    bearish.push("RSI shows negative momentum.");
-  } else if (rsi14 >= 70) {
-    warnings.push("RSI is overbought; bullish continuation may be extended.");
-  } else if (rsi14 <= 30) {
-    warnings.push("RSI is oversold; bearish continuation may be extended.");
   } else {
-    warnings.push("RSI is in a neutral momentum range.");
-  }
-
-  // MACD
-  if (macdHistogram > 0 && macd > macdSignal) {
-    bullishPoints++;
-    bullish.push("MACD histogram is positive.");
-  } else if (macdHistogram < 0 && macd < macdSignal) {
-    bearishPoints++;
-    bearish.push("MACD histogram is negative.");
-  } else {
-    warnings.push("MACD momentum is mixed.");
-  }
-
-  // Trend strength
-  if (adx14 < MIN_ADX_FOR_TREND) {
-    warnings.push("ADX indicates a potentially weak or ranging trend.");
-  } else {
-    bullish.push(
-      `ADX is ${adx14.toFixed(2)}: directional trend strength is elevated.`
+    warnings.push(
+      "Price is at EMA 200; long-term direction is unclear."
     );
   }
 
-  // ATR
-  if (atr14 <= 0) {
-    warnings.push("ATR is invalid; volatility cannot be assessed.");
-    return empty;
+  // 3. RSI momentum
+  if (rsi14 >= 55 && rsi14 < 70) {
+    bullishPoints++;
+    bullish.push("RSI indicates positive momentum.");
+  } else if (rsi14 > 30 && rsi14 <= 45) {
+    bearishPoints++;
+    bearish.push("RSI indicates negative momentum.");
+  } else if (rsi14 >= 70) {
+    warnings.push(
+      "RSI is overbought; bullish continuation may be extended."
+    );
+  } else if (rsi14 <= 30) {
+    warnings.push(
+      "RSI is oversold; bearish continuation may be extended."
+    );
+  } else {
+    warnings.push(
+      "RSI is in a neutral momentum range."
+    );
   }
 
-  // Smart Money structure
+  // 4. MACD momentum
+  if (macdHistogram > 0) {
+    bullishPoints++;
+    bullish.push(
+      "MACD histogram is positive: bullish momentum."
+    );
+  } else if (macdHistogram < 0) {
+    bearishPoints++;
+    bearish.push(
+      "MACD histogram is negative: bearish momentum."
+    );
+  } else {
+    warnings.push(
+      "MACD histogram is neutral."
+    );
+  }
+
+  // 5. ADX: trend strength ONLY, never direction
+  if (adx14 >= MIN_ADX_FOR_TREND) {
+    warnings.push(
+      `ADX is ${adx14.toFixed(2)}: trend strength is elevated. ADX does not identify bullish or bearish direction.`
+    );
+  } else {
+    warnings.push(
+      `ADX is ${adx14.toFixed(2)}: trend strength is below the configured threshold.`
+    );
+  }
+
+  // 6. Volatility context
+  warnings.push(
+    `ATR is ${atr14.toFixed(2)}: use current volatility when evaluating risk and stop distance.`
+  );
+
+  // 7. Latest confirmed market structure
   const latestStructure = smc.structure.at(-1);
 
   if (latestStructure?.direction === "BULLISH") {
@@ -178,21 +210,31 @@ export function analyzeMarket(
       `Latest market structure event is bearish ${latestStructure.type}.`
     );
   } else {
-    warnings.push("No confirmed recent BOS or CHoCH was detected.");
+    warnings.push(
+      "No confirmed recent BOS or CHoCH was detected."
+    );
   }
 
-  // Recent liquidity sweep
+  // 8. Latest detected liquidity sweep
   const latestSweep = smc.liquiditySweeps.at(-1);
 
   if (latestSweep?.direction === "BULLISH") {
-    bullish.push("A bullish liquidity sweep was detected.");
     bullishPoints++;
+    bullish.push(
+      "A bullish liquidity sweep pattern was detected. Reversal confirmation is still required."
+    );
   } else if (latestSweep?.direction === "BEARISH") {
-    bearish.push("A bearish liquidity sweep was detected.");
     bearishPoints++;
+    bearish.push(
+      "A bearish liquidity sweep pattern was detected. Reversal confirmation is still required."
+    );
+  } else {
+    warnings.push(
+      "No recent liquidity sweep pattern was detected."
+    );
   }
 
-  // Determine directional bias
+  // 9. Determine directional balance
   let bias: MarketBias = "NEUTRAL";
 
   if (bullishPoints > bearishPoints) {
@@ -201,11 +243,12 @@ export function analyzeMarket(
     bias = "BEARISH";
   }
 
-  const difference = Math.abs(bullishPoints - bearishPoints);
+  const difference = Math.abs(
+    bullishPoints - bearishPoints
+  );
 
   const conflicting =
-    bullishPoints > 0 &&
-    bearishPoints > 0;
+    bullishPoints > 0 && bearishPoints > 0;
 
   if (conflicting) {
     warnings.push(
@@ -213,12 +256,13 @@ export function analyzeMarket(
     );
   }
 
-  if (adx14 < MIN_ADX_FOR_TREND) {
+  if (bias === "NEUTRAL") {
     warnings.push(
-      "Trend strength is below the configured threshold. Avoid treating directional bias as a confirmed trend."
+      "Bullish and bearish evidence are balanced. No directional bias is established."
     );
   }
 
+  // 10. Evidence strength
   const strength =
     difference >= 5
       ? "STRONG"
@@ -226,7 +270,7 @@ export function analyzeMarket(
         ? "MODERATE"
         : "WEAK";
 
-  // Bias is not an entry instruction.
+  // 11. Final assessment
   const action =
     bias === "NEUTRAL" ||
     difference < 3 ||
@@ -241,8 +285,8 @@ export function analyzeMarket(
     action === "WAIT"
       ? "The available evidence does not justify a directional trading bias. Wait for clearer confirmation."
       : action === "BUY_BIAS"
-        ? "The calculated evidence leans bullish. This is a directional bias, not a confirmed entry or guaranteed trade."
-        : "The calculated evidence leans bearish. This is a directional bias, not a confirmed entry or guaranteed trade.";
+        ? "The calculated evidence leans bullish. This is a directional assessment, not a confirmed entry or guaranteed trade."
+        : "The calculated evidence leans bearish. This is a directional assessment, not a confirmed entry or guaranteed trade.";
 
   return {
     status: "READY",
