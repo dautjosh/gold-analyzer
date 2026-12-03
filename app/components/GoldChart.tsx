@@ -27,6 +27,8 @@ const timeframes = ["M5", "M15", "M30", "H1", "H4", "D1"];
 
 export default function GoldChart() {
   const chartContainer = useRef<HTMLDivElement>(null);
+  const loadCandlesRef = useRef<(() => Promise<void>) | null>(null);
+
   const [timeframe, setTimeframe] = useState("M15");
   const [status, setStatus] = useState("Connecting to market data...");
   const [loading, setLoading] = useState(false);
@@ -78,17 +80,13 @@ export default function GoldChart() {
 
     let cancelled = false;
     let inFlight = false;
-    let hasLoaded = false;
 
     async function loadCandles() {
       if (cancelled || inFlight) return;
 
       inFlight = true;
-
-      if (!hasLoaded) {
-        setLoading(true);
-        setStatus("Loading real market candles...");
-      }
+      setLoading(true);
+      setStatus(`Fetching ${timeframe} market candles...`);
 
       try {
         const response = await fetch(
@@ -102,25 +100,34 @@ export default function GoldChart() {
           throw new Error(result.error || "Market data unavailable.");
         }
 
-        const validCandles = result.candles.filter(
-          (c) =>
-            Number.isFinite(c.time) &&
-            Number.isFinite(c.open) &&
-            Number.isFinite(c.high) &&
-            Number.isFinite(c.low) &&
-            Number.isFinite(c.close) &&
-            c.high >= Math.max(c.open, c.close, c.low) &&
-            c.low <= Math.min(c.open, c.close, c.high)
+        const validCandles = result.candles
+          .filter(
+            (c) =>
+              Number.isFinite(c.time) &&
+              Number.isFinite(c.open) &&
+              Number.isFinite(c.high) &&
+              Number.isFinite(c.low) &&
+              Number.isFinite(c.close) &&
+              c.open > 0 &&
+              c.close > 0 &&
+              c.high >= Math.max(c.open, c.close, c.low) &&
+              c.low <= Math.min(c.open, c.close, c.high)
+          )
+          .sort((a, b) => a.time - b.time);
+
+        const uniqueCandles = validCandles.filter(
+          (c, index, array) =>
+            index === 0 || c.time !== array[index - 1].time
         );
 
-        if (validCandles.length === 0) {
+        if (uniqueCandles.length === 0) {
           throw new Error("No valid candles received.");
         }
 
         if (cancelled) return;
 
         series.setData(
-          validCandles.map((c) => ({
+          uniqueCandles.map((c) => ({
             time: c.time as UTCTimestamp,
             open: c.open,
             high: c.high,
@@ -129,16 +136,14 @@ export default function GoldChart() {
           }))
         );
 
-        hasLoaded = true;
-
         setStatus(
-          `LIVE DATA · ${validCandles.length} candles · ${timeframe} · Updated ${new Date().toLocaleTimeString()}`
+          `MARKET DATA · ${uniqueCandles.length} candles · ${timeframe} · Updated ${new Date().toLocaleTimeString()}`
         );
       } catch (error) {
         if (!cancelled) {
           setStatus(
             error instanceof Error
-              ? `DATA UPDATE FAILED · ${error.message}`
+              ? `DATA UNAVAILABLE · ${error.message}`
               : "Market data update failed."
           );
         }
@@ -148,12 +153,14 @@ export default function GoldChart() {
       }
     }
 
-    loadCandles();
+    loadCandlesRef.current = loadCandles;
 
-  
+    // One initial request only. No automatic polling.
+    loadCandles();
 
     return () => {
       cancelled = true;
+      loadCandlesRef.current = null;
       resizeObserver.disconnect();
       chart.remove();
     };
@@ -181,9 +188,11 @@ export default function GoldChart() {
         }}
       >
         <div>
-          <h2 style={{ margin: 0, fontSize: 19 }}>XAU/USD Live Chart</h2>
+          <h2 style={{ margin: 0, fontSize: 19 }}>
+            XAU/USD Live Chart
+          </h2>
           <p style={{ color: "#93a0b2", fontSize: 12, margin: "5px 0 0" }}>
-            Twelve Data · Automatic refresh every 30 seconds
+            Twelve Data · Manual refresh only
           </p>
         </div>
 
@@ -192,6 +201,7 @@ export default function GoldChart() {
             <button
               key={item}
               onClick={() => setTimeframe(item)}
+              disabled={loading}
               style={{
                 padding: "8px 11px",
                 borderRadius: 7,
@@ -199,12 +209,30 @@ export default function GoldChart() {
                 background: timeframe === item ? "#c89b3c" : "#1a2533",
                 color: timeframe === item ? "#111" : "#d5dce5",
                 fontWeight: 700,
-                cursor: "pointer",
+                cursor: loading ? "not-allowed" : "pointer",
+                opacity: loading ? 0.65 : 1,
               }}
             >
               {item}
             </button>
           ))}
+
+          <button
+            onClick={() => loadCandlesRef.current?.()}
+            disabled={loading}
+            style={{
+              padding: "8px 12px",
+              borderRadius: 7,
+              border: "1px solid #c89b3c",
+              background: "#c89b3c",
+              color: "#111",
+              fontWeight: 700,
+              cursor: loading ? "not-allowed" : "pointer",
+              opacity: loading ? 0.65 : 1,
+            }}
+          >
+            {loading ? "Loading..." : "↻ Refresh"}
+          </button>
         </div>
       </div>
 
