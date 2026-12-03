@@ -8,6 +8,7 @@ import {
   ColorType,
   type UTCTimestamp,
 } from "lightweight-charts";
+import type { Timeframe } from "../page";
 
 type Candle = {
   time: number;
@@ -19,18 +20,21 @@ type Candle = {
 
 type MarketResponse = {
   success: boolean;
+  timeframe?: string;
   candles?: Candle[];
   error?: string;
+  message?: string;
 };
 
-const timeframes = ["M5", "M15", "M30", "H1", "H4", "D1"];
+type GoldChartProps = {
+  timeframe: Timeframe;
+};
 
-export default function GoldChart() {
+export default function GoldChart({ timeframe }: GoldChartProps) {
   const chartContainer = useRef<HTMLDivElement>(null);
   const loadCandlesRef = useRef<(() => Promise<void>) | null>(null);
 
-  const [timeframe, setTimeframe] = useState("M15");
-  const [status, setStatus] = useState("Connecting to market data...");
+  const [status, setStatus] = useState("Market data not loaded.");
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -86,7 +90,7 @@ export default function GoldChart() {
 
       inFlight = true;
       setLoading(true);
-      setStatus(`Fetching ${timeframe} market candles...`);
+      setStatus(`Loading ${timeframe} candles...`);
 
       try {
         const response = await fetch(
@@ -97,7 +101,15 @@ export default function GoldChart() {
         const result: MarketResponse = await response.json();
 
         if (!response.ok || !result.success || !result.candles?.length) {
-          throw new Error(result.error || "Market data unavailable.");
+          throw new Error(
+            result.error || result.message || "Market data unavailable."
+          );
+        }
+
+        if (result.timeframe && result.timeframe !== timeframe) {
+          throw new Error(
+            `Timeframe mismatch: requested ${timeframe}, received ${result.timeframe}.`
+          );
         }
 
         const validCandles = result.candles
@@ -136,6 +148,8 @@ export default function GoldChart() {
           }))
         );
 
+        chart.timeScale().fitContent();
+
         setStatus(
           `MARKET DATA · ${uniqueCandles.length} candles · ${timeframe} · Updated ${new Date().toLocaleTimeString()}`
         );
@@ -154,9 +168,6 @@ export default function GoldChart() {
     }
 
     loadCandlesRef.current = loadCandles;
-
-    // One initial request only. No automatic polling.
-    loadCandles();
 
     return () => {
       cancelled = true;
@@ -188,52 +199,28 @@ export default function GoldChart() {
         }}
       >
         <div>
-          <h2 style={{ margin: 0, fontSize: 19 }}>
-            XAU/USD Live Chart
-          </h2>
+          <h2 style={{ margin: 0, fontSize: 19 }}>XAU/USD Live Chart</h2>
           <p style={{ color: "#93a0b2", fontSize: 12, margin: "5px 0 0" }}>
-            Twelve Data · Manual refresh only
+            Twelve Data · Manual refresh only · {timeframe}
           </p>
         </div>
 
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {timeframes.map((item) => (
-            <button
-              key={item}
-              onClick={() => setTimeframe(item)}
-              disabled={loading}
-              style={{
-                padding: "8px 11px",
-                borderRadius: 7,
-                border: "1px solid #344052",
-                background: timeframe === item ? "#c89b3c" : "#1a2533",
-                color: timeframe === item ? "#111" : "#d5dce5",
-                fontWeight: 700,
-                cursor: loading ? "not-allowed" : "pointer",
-                opacity: loading ? 0.65 : 1,
-              }}
-            >
-              {item}
-            </button>
-          ))}
-
-          <button
-            onClick={() => loadCandlesRef.current?.()}
-            disabled={loading}
-            style={{
-              padding: "8px 12px",
-              borderRadius: 7,
-              border: "1px solid #c89b3c",
-              background: "#c89b3c",
-              color: "#111",
-              fontWeight: 700,
-              cursor: loading ? "not-allowed" : "pointer",
-              opacity: loading ? 0.65 : 1,
-            }}
-          >
-            {loading ? "Loading..." : "↻ Refresh"}
-          </button>
-        </div>
+        <button
+          onClick={() => void loadCandlesRef.current?.()}
+          disabled={loading}
+          style={{
+            padding: "9px 13px",
+            borderRadius: 7,
+            border: "1px solid #c89b3c",
+            background: "#c89b3c",
+            color: "#111",
+            fontWeight: 700,
+            cursor: loading ? "not-allowed" : "pointer",
+            opacity: loading ? 0.6 : 1,
+          }}
+        >
+          {loading ? "Loading..." : "↻ Refresh Chart"}
+        </button>
       </div>
 
       <div
