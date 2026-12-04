@@ -56,8 +56,12 @@ function findPivots(candles: Candle[]): Pivot[] {
     const isLow =
       left.every((x) => c.low < x.low) &&
       right.every((x) => c.low <= x.low);
-    if (isHigh) pivots.push({ index: i, price: c.high, kind: "HIGH" });
-    if (isLow) pivots.push({ index: i, price: c.low, kind: "LOW" });
+    // An outside candle can qualify as both a high and low; do not treat
+    // two prices from the same candle as a chronological swing impulse.
+    if (isHigh !== isLow) {
+      if (isHigh) pivots.push({ index: i, price: c.high, kind: "HIGH" });
+      if (isLow) pivots.push({ index: i, price: c.low, kind: "LOW" });
+    }
   }
   return pivots.sort((a, b) => a.index - b.index);
 }
