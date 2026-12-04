@@ -524,6 +524,47 @@ function detectOrderBlocks(
   return blocks;
 }
 
+function overlapRatio(
+  aLow: number,
+  aHigh: number,
+  bLow: number,
+  bHigh: number
+): number {
+  const intersection = Math.max(0, Math.min(aHigh, bHigh) - Math.max(aLow, bLow));
+  const smallerWidth = Math.min(aHigh - aLow, bHigh - bLow);
+  return smallerWidth > 0 ? intersection / smallerWidth : 0;
+}
+
+// Keep the newest distinct zones. Overlapping same-direction detections are
+// often repeated descriptions of one price area, not independent evidence.
+function deduplicateFairValueGaps(gaps: FairValueGap[]): FairValueGap[] {
+  const newestFirst = [...gaps].sort((a, b) => b.time - a.time);
+  const selected: FairValueGap[] = [];
+  for (const gap of newestFirst) {
+    const duplicate = selected.some(existing =>
+      existing.direction === gap.direction &&
+      overlapRatio(existing.bottom, existing.top, gap.bottom, gap.top) >= 0.8
+    );
+    if (!duplicate) selected.push(gap);
+    if (selected.length >= 30) break;
+  }
+  return selected;
+}
+
+function deduplicateOrderBlocks(blocks: OrderBlock[]): OrderBlock[] {
+  const newestFirst = [...blocks].sort((a, b) => b.time - a.time);
+  const selected: OrderBlock[] = [];
+  for (const block of newestFirst) {
+    const duplicate = selected.some(existing =>
+      existing.direction === block.direction &&
+      overlapRatio(existing.low, existing.high, block.low, block.high) >= 0.8
+    );
+    if (!duplicate) selected.push(block);
+    if (selected.length >= 25) break;
+  }
+  return selected;
+}
+
 export function analyzeSMC(
   input: SMCCandle[]
 ): SMCAnalysis {
@@ -571,8 +612,8 @@ export function analyzeSMC(
     lows
   );
 
-  const fairValueGaps = detectFairValueGaps(
-    candles
+  const fairValueGaps = deduplicateFairValueGaps(
+    detectFairValueGaps(candles)
   );
 
   const liquiditySweeps = detectLiquiditySweeps(
@@ -581,9 +622,8 @@ export function analyzeSMC(
     lows
   );
 
-  const orderBlocks = detectOrderBlocks(
-    candles,
-    structure
+  const orderBlocks = deduplicateOrderBlocks(
+    detectOrderBlocks(candles, structure)
   );
 
   const latestEvent = structure[structure.length - 1];
