@@ -119,8 +119,13 @@ export function buildTradePlan(input: {
       reason: "A valid structural stop-loss could not be calculated." };
   }
 
+  // A target must still be ahead of both the proposed entry and current price.
+  // Historical swing levels already crossed by price cannot be presented as future targets.
   const targetLevels = (bullish ? smc.swingHighs : smc.swingLows)
-    .filter(level => Number.isFinite(level) && (bullish ? level > entry : level < entry))
+    .filter(level =>
+      Number.isFinite(level) &&
+      (bullish ? level > entry && level > price : level < entry && level < price)
+    )
     .sort((a, b) => bullish ? a - b : b - a);
   const uniqueTargets = targetLevels.filter((level, index) =>
     index === 0 || Math.abs(level - targetLevels[index - 1]) > atr * 0.15
