@@ -112,7 +112,19 @@ export default function MultiTimeframeResearch() {
           try {
             results.push(await researchTimeframe(timeframe));
           } catch (err) {
-            failures.push(err instanceof Error ? err.message : `${timeframe}: unavailable.`);
+            const message = err instanceof Error ? err.message : `${timeframe}: unavailable.`;
+            failures.push(message);
+
+            // A missing server-side API key affects every timeframe. Stop here
+            // rather than issuing five more requests that cannot succeed.
+            if (message.includes("Market data configuration is missing")) {
+              failures.splice(
+                0,
+                failures.length,
+                "Preview deployment is missing TWELVE_DATA_API_KEY. Add it to the Vercel Preview environment and redeploy."
+              );
+              break;
+            }
           }
         }
         cache.current = failures.length === 0 ? { at: Date.now(), result: results } : null;
