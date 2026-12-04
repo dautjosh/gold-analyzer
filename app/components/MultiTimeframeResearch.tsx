@@ -115,7 +115,7 @@ export default function MultiTimeframeResearch() {
             failures.push(err instanceof Error ? err.message : `${timeframe}: unavailable.`);
           }
         }
-        cache.current = { at: Date.now(), result: results };
+        cache.current = failures.length === 0 ? { at: Date.now(), result: results } : null;
         if (failures.length) setError(failures.join(" "));
       }
       setAnalysis(analyzeMultiTimeframe(results));
