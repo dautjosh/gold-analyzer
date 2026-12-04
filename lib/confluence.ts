@@ -180,7 +180,7 @@ export function analyzeConfluence(input: {
     fibonacci.direction,
     atr14 as number
   );
-  if (fibRejected) {
+  if (fibRejected && fibonacci.direction !== "UNKNOWN") {
     fibDirection = fibonacci.direction;
   } else {
     warnings.push(fibReady
