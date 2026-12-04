@@ -37,6 +37,38 @@ function unavailable(warning: string): ConfluenceAnalysis {
   };
 }
 
+function fibonacciRejection(
+  candles: Candle[],
+  level: number,
+  direction: EvidenceDirection,
+  atr: number
+): boolean {
+  if (candles.length < 2 || !Number.isFinite(level) || !Number.isFinite(atr) || atr <= 0) return false;
+  const tolerance = atr * 0.12;
+  const confirmationDistance = atr * 0.05;
+  // Inspect only the latest three completed bars. A mere touch is not a rejection:
+  // price must close back through the level in the impulse direction.
+  return candles.slice(-3).some(candle => {
+    const touched = candle.low <= level + tolerance && candle.high >= level - tolerance;
+    if (!touched) return false;
+    if (direction === "BULLISH") {
+      const lowerWick = Math.min(candle.open, candle.close) - candle.low;
+      const body = Math.abs(candle.close - candle.open);
+      return candle.close > candle.open &&
+        candle.close >= level + confirmationDistance &&
+        (lowerWick >= body * 1.2 || candle.close > candle.high - (candle.high - candle.low) * 0.25);
+    }
+    if (direction === "BEARISH") {
+      const upperWick = candle.high - Math.max(candle.open, candle.close);
+      const body = Math.abs(candle.close - candle.open);
+      return candle.close < candle.open &&
+        candle.close <= level - confirmationDistance &&
+        (upperWick >= body * 1.2 || candle.close < candle.low + (candle.high - candle.low) * 0.25);
+    }
+    return false;
+  });
+}
+
 function candleDirection(candles: Candle[]): EvidenceDirection {
   if (candles.length < 2) return "NEUTRAL";
   const previous = candles[candles.length - 2];
@@ -136,17 +168,29 @@ export function analyzeConfluence(input: {
       "No recent time-validated structure or sweep confirmation." });
 
   let fibDirection: EvidenceDirection = "NEUTRAL";
-  if (fibonacci.status === "READY" && fibonacci.retracementStatus === "RETRACING" &&
-      fibonacci.direction !== "UNKNOWN" && fibonacci.nearestLevel &&
-      fibonacci.distanceToNearest !== null &&
-      fibonacci.distanceToNearest <= (atr14 as number) * 0.25) {
+  const fibReady = fibonacci.status === "READY" &&
+    fibonacci.retracementStatus === "RETRACING" &&
+    fibonacci.direction !== "UNKNOWN" &&
+    fibonacci.nearestLevel !== null &&
+    fibonacci.distanceToNearest !== null &&
+    fibonacci.distanceToNearest <= (atr14 as number) * 0.25;
+  const fibRejected = fibReady && fibonacciRejection(
+    candles,
+    fibonacci.nearestLevel!.price,
+    fibonacci.direction,
+    atr14 as number
+  );
+  if (fibRejected) {
     fibDirection = fibonacci.direction;
   } else {
-    warnings.push("Price is not sufficiently close to a confirmed Fibonacci retracement level.");
+    warnings.push(fibReady
+      ? "Fibonacci level is nearby, but no completed-candle rejection has confirmed it."
+      : "Price is not sufficiently close to an active Fibonacci retracement level.");
   }
   categories.push({ name: "Fibonacci", direction: fibDirection,
-    detail: fibDirection === "NEUTRAL" ? "No nearby Fibonacci retracement confluence." :
-      `Price is near the ${fibonacci.nearestLevel?.label} retracement of the measured swing.` });
+    detail: fibDirection === "NEUTRAL"
+      ? fibReady ? "Level proximity detected; rejection is not confirmed." : "No active Fibonacci retracement confluence."
+      : `Completed-candle rejection confirmed near the ${fibonacci.nearestLevel?.label} retracement.` });
 
   const priceAction = candleDirection(candles);
   categories.push({ name: "Price Action", direction: priceAction,
