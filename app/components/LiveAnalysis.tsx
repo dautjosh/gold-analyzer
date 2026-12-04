@@ -137,27 +137,43 @@ export default function LiveAnalysis({
         (a, b) => a.time - b.time
       );
 
-      const latestCandle = orderedCandles.at(-1);
+      const timeframeSeconds: Record<Timeframe, number> = {
+        M5: 300,
+        M15: 900,
+        M30: 1800,
+        H1: 3600,
+        H4: 14400,
+        D1: 86400,
+      };
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      // Exclude the still-forming candle so indicators, structure and patterns
+      // are calculated only from completed market bars.
+      const closedCandles = orderedCandles.filter(
+        (candle) => candle.time + timeframeSeconds[requestedTimeframe] <= nowSeconds
+      );
+      const latestCandle = closedCandles.at(-1);
 
-      if (!latestCandle) {
-        throw new Error("Latest market candle is unavailable.");
+      if (!latestCandle || closedCandles.length < 200) {
+        throw new Error(
+          "Not enough completed candles are available for reliable analysis. Please retry after the current candle closes."
+        );
       }
 
       const indicatorResult =
-        calculateIndicators(orderedCandles);
+        calculateIndicators(closedCandles);
 
-      const smcResult = analyzeSMC(orderedCandles);
-      const fibonacciResult = analyzeFibonacci(orderedCandles);
+      const smcResult = analyzeSMC(closedCandles);
+      const fibonacciResult = analyzeFibonacci(closedCandles);
       const confluenceResult = analyzeConfluence({
-        candles: orderedCandles,
+        candles: closedCandles,
         indicators: indicatorResult,
         smc: smcResult,
         fibonacci: fibonacciResult,
-        currentTime: latestCandle.time,
+        currentTime: nowSeconds,
         timeframe: requestedTimeframe,
       });
       const tradePlanResult = buildTradePlan({
-        candles: orderedCandles,
+        candles: closedCandles,
         indicators: indicatorResult,
         smc: smcResult,
         fibonacci: fibonacciResult,
@@ -177,7 +193,7 @@ export default function LiveAnalysis({
         indicators: indicatorResult,
         smc: smcResult,
         currentPrice: latestCandle.close,
-        currentTime: latestCandle.time,
+        currentTime: nowSeconds,
         timeframe: requestedTimeframe,
       });
 
@@ -424,7 +440,7 @@ export default function LiveAnalysis({
               <>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center" }}>
                   <strong style={{ fontSize: 21, color: tradePlan.direction === "LONG" ? "#4ade80" : "#fb7185" }}>{tradePlan.direction} · {tradePlan.status.replace(/_/g, " ")}</strong>
-                  <span style={muted}>Expiry: {tradePlan.expiryBars} bars unless refreshed or invalidated</span>
+                  <span style={muted}>Review horizon: {tradePlan.expiryBars} bars · automatic expiry monitoring is not active</span>
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 10, marginTop: 14 }}>
                   <div style={{ ...panel, padding: 12 }}><p style={muted}>ENTRY ZONE</p><strong style={gold}>{formatValue(tradePlan.entryZone?.low)} – {formatValue(tradePlan.entryZone?.high)}</strong><p style={muted}>{tradePlan.entryZone?.source}</p></div>
