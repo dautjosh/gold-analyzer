@@ -4,6 +4,7 @@
 import { useState } from "react";
 import GoldChart from "./components/GoldChart";
 import LiveAnalysis from "./components/LiveAnalysis";
+import MultiTimeframeResearch from "./components/MultiTimeframeResearch";
 
 export type Timeframe = "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
 
@@ -46,6 +47,8 @@ export default function Home() {
         <GoldChart timeframe={timeframe} />
 
         <LiveAnalysis timeframe={timeframe} />
+
+        <MultiTimeframeResearch />
 
         <footer className="footer">
           GOLD AI ANALYZER · XAU/USD MARKET INTELLIGENCE
