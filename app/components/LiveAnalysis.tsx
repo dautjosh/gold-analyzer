@@ -20,6 +20,7 @@ import {
   type MarketIntelligence,
 } from "../../lib/market-intelligence";
 import { analyzeFibonacci, type FibonacciAnalysis } from "../../lib/fibonacci";
+import { analyzeConfluence, type ConfluenceAnalysis } from "../../lib/confluence";
 
 type MarketResponse = {
   success: boolean;
@@ -70,6 +71,9 @@ export default function LiveAnalysis({
 
   const [fibonacci, setFibonacci] =
     useState<FibonacciAnalysis | null>(null);
+
+  const [confluence, setConfluence] =
+    useState<ConfluenceAnalysis | null>(null);
 
   const [intelligence, setIntelligence] =
     useState<MarketIntelligence | null>(null);
@@ -140,6 +144,14 @@ export default function LiveAnalysis({
 
       const smcResult = analyzeSMC(orderedCandles);
       const fibonacciResult = analyzeFibonacci(orderedCandles);
+      const confluenceResult = analyzeConfluence({
+        candles: orderedCandles,
+        indicators: indicatorResult,
+        smc: smcResult,
+        fibonacci: fibonacciResult,
+        currentTime: latestCandle.time,
+        timeframe: requestedTimeframe,
+      });
 
       if (
         indicatorResult.status !== "READY" ||
@@ -162,6 +174,7 @@ export default function LiveAnalysis({
       setIndicators(indicatorResult);
       setSmc(smcResult);
       setFibonacci(fibonacciResult);
+      setConfluence(confluenceResult);
       setIntelligence(intelligenceResult);
       setAnalyzedTimeframe(requestedTimeframe);
     } catch (err) {
@@ -169,6 +182,7 @@ export default function LiveAnalysis({
       setIndicators(null);
       setSmc(null);
       setFibonacci(null);
+      setConfluence(null);
       setIntelligence(null);
       setAnalyzedTimeframe(null);
 
@@ -358,6 +372,31 @@ export default function LiveAnalysis({
                 {feedStatus}
               </strong>
             </div>
+          </div>
+
+          <div style={{ ...panel, marginBottom: 22, borderLeft: "3px solid #e6b84c" }}>
+            <h3 style={{ fontSize: 18, marginTop: 0 }}>Independent Evidence Confluence</h3>
+            <p style={muted}>RSI and MACD are grouped as one momentum category. Correlated signals are not counted as separate confirmations.</p>
+            {!confluence || confluence.status !== "READY" ? (
+              <strong style={{ color: "#fbbf24" }}>WAIT · CONFLUENCE UNAVAILABLE</strong>
+            ) : (
+              <>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "center" }}>
+                  <strong style={{ color: confluence.action === "BUY_BIAS" ? "#4ade80" : confluence.action === "SELL_BIAS" ? "#fb7185" : "#fbbf24", fontSize: 22 }}>{confluence.action}</strong>
+                  <span style={muted}>{confluence.confirmedCategories} confirming independent categories · {confluence.strength}</span>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 8, marginTop: 14 }}>
+                  {confluence.categories.map((item) => (
+                    <div key={item.name} style={{ ...panel, padding: 11 }}>
+                      <strong style={{ color: item.direction === "BULLISH" ? "#4ade80" : item.direction === "BEARISH" ? "#fb7185" : "#fbbf24" }}>{item.name} · {item.direction}</strong>
+                      <p style={muted}>{item.detail}</p>
+                    </div>
+                  ))}
+                </div>
+                {confluence.warnings.length > 0 && <ul style={{ ...muted, paddingLeft: 18 }}>{confluence.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
+                <p style={muted}>{confluence.explanation}</p>
+              </>
+            )}
           </div>
 
           <h3 style={{ fontSize: 17, marginBottom: 5 }}>
