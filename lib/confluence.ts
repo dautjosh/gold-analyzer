@@ -40,7 +40,7 @@ function unavailable(warning: string): ConfluenceAnalysis {
 function fibonacciRejection(
   candles: Candle[],
   level: number,
-  direction: EvidenceDirection,
+  direction: FibonacciAnalysis["direction"],
   atr: number
 ): boolean {
   if (candles.length < 2 || !Number.isFinite(level) || !Number.isFinite(atr) || atr <= 0) return false;
