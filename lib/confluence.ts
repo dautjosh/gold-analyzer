@@ -136,8 +136,9 @@ export function analyzeConfluence(input: {
       "No recent time-validated structure or sweep confirmation." });
 
   let fibDirection: EvidenceDirection = "NEUTRAL";
-  if (fibonacci.status === "READY" && fibonacci.direction !== "UNKNOWN" &&
-      fibonacci.nearestLevel && fibonacci.distanceToNearest !== null &&
+  if (fibonacci.status === "READY" && fibonacci.retracementStatus === "RETRACING" &&
+      fibonacci.direction !== "UNKNOWN" && fibonacci.nearestLevel &&
+      fibonacci.distanceToNearest !== null &&
       fibonacci.distanceToNearest <= (atr14 as number) * 0.25) {
     fibDirection = fibonacci.direction;
   } else {
