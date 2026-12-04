@@ -9,7 +9,8 @@ export type FibonacciLevel = {
 export type FibonacciAnalysis = {
   status: "READY" | "INSUFFICIENT_DATA";
   direction: "BULLISH" | "BEARISH" | "UNKNOWN";
-  retracementStatus: "RETRACING" | "EXTENDED" | "INVALIDATED" | "UNAVAILABLE";
+  retracementStatus: "IMPULSE_ACTIVE" | "RETRACING" | "EXTENDED" | "INVALIDATED" | "UNAVAILABLE";
+  retracementDepth: number | null;
   swingLow: number | null;
   swingHigh: number | null;
   currentPrice: number | null;
@@ -88,6 +89,7 @@ function unavailable(message = "Insufficient confirmed swing data for Fibonacci 
     status: "INSUFFICIENT_DATA",
     direction: "UNKNOWN",
     retracementStatus: "UNAVAILABLE",
+    retracementDepth: null,
     swingLow: null,
     swingHigh: null,
     currentPrice: null,
@@ -147,10 +149,17 @@ export function analyzeFibonacci(input: Candle[]): FibonacciAnalysis {
   }));
 
   const currentPrice = candles[candles.length - 1].close;
+  const rawDepth = direction === "BULLISH"
+    ? (high - currentPrice) / range
+    : (currentPrice - low) / range;
+  const retracementDepth = Math.max(0, Math.min(1, rawDepth));
+  // A small movement away from the impulse extreme is not yet a meaningful
+  // pullback. This threshold labels a retracement in progress, not a respected
+  // Fibonacci level; rejection/hold evidence is deliberately not inferred.
   const retracementStatus =
     direction === "BULLISH"
-      ? currentPrice < low ? "INVALIDATED" : currentPrice > high ? "EXTENDED" : "RETRACING"
-      : currentPrice > high ? "INVALIDATED" : currentPrice < low ? "EXTENDED" : "RETRACING";
+      ? currentPrice < low ? "INVALIDATED" : currentPrice > high ? "EXTENDED" : retracementDepth < 0.1 ? "IMPULSE_ACTIVE" : "RETRACING"
+      : currentPrice > high ? "INVALIDATED" : currentPrice < low ? "EXTENDED" : retracementDepth < 0.1 ? "IMPULSE_ACTIVE" : "RETRACING";
 
   const nearestLevel = levels.reduce((best, level) =>
     Math.abs(level.price - currentPrice) < Math.abs(best.price - currentPrice)
@@ -163,13 +172,16 @@ export function analyzeFibonacci(input: Candle[]): FibonacciAnalysis {
     status: "READY",
     direction,
     retracementStatus,
+    retracementDepth,
     swingLow: low,
     swingHigh: high,
     currentPrice,
     levels,
     nearestLevel,
     distanceToNearest,
-    message: retracementStatus === "INVALIDATED"
+    message: retracementStatus === "IMPULSE_ACTIVE"
+      ? "Price remains close to the impulse extreme; a meaningful pullback has not yet developed."
+      : retracementStatus === "INVALIDATED"
       ? "Price has broken beyond the impulse origin; this Fibonacci measurement is invalidated."
       : retracementStatus === "EXTENDED"
         ? "Price has moved beyond the impulse extreme; wait for a new confirmed swing before using these retracement levels."
