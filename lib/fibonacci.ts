@@ -58,7 +58,7 @@ export function analyzeFibonacci(input: Candle[]): FibonacciAnalysis {
     distanceToNearest: null,
     message: "Insufficient confirmed swing data for Fibonacci analysis.",
   };
-  if (!Array.isArray(input) || input.length < 30) return unavailable();
+  if (!Array.isArray(input) || input.length < 30) return unavailable;
 
   const candles = [...input]
     .filter((c) =>
@@ -71,9 +71,9 @@ export function analyzeFibonacci(input: Candle[]): FibonacciAnalysis {
     )
     .sort((a, b) => a.time - b.time);
 
-  if (candles.length < 30) return unavailable();
+  if (candles.length < 30) return unavailable;
   const pivots = findPivots(candles);
-  if (pivots.length < 2) return unavailable();
+  if (pivots.length < 2) return unavailable;
 
   // Use the most recent confirmed pair of alternating pivots as the measured impulse.
   let pair: [Pivot, Pivot] | null = null;
@@ -85,13 +85,13 @@ export function analyzeFibonacci(input: Candle[]): FibonacciAnalysis {
       break;
     }
   }
-  if (!pair) return unavailable();
+  if (!pair) return unavailable;
 
   const [start, end] = pair;
   const low = Math.min(start.price, end.price);
   const high = Math.max(start.price, end.price);
   const range = high - low;
-  if (!Number.isFinite(range) || range <= 0) return unavailable();
+  if (!Number.isFinite(range) || range <= 0) return unavailable;
 
   const direction = end.kind === "HIGH" ? "BULLISH" : "BEARISH";
   const levels = RETRACEMENTS.map(({ ratio, label }) => ({
