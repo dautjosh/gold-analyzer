@@ -15,11 +15,23 @@ export type MarketIntelligence = {
   explanation: string;
 };
 
+type AnalysisTimeframe = "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
+
 type AnalysisInput = {
   indicators: IndicatorResult;
   smc: SMCAnalysis;
   currentPrice: number;
-  currentTime?: number;
+  currentTime: number;
+  timeframe: AnalysisTimeframe;
+};
+
+const TIMEFRAME_SECONDS: Record<AnalysisTimeframe, number> = {
+  M5: 300,
+  M15: 900,
+  M30: 1800,
+  H1: 3600,
+  H4: 14400,
+  D1: 86400,
 };
 
 const MIN_ADX_FOR_TREND = 20;
@@ -43,11 +55,13 @@ function unavailable(): MarketIntelligence {
 export function analyzeMarket(
   input: AnalysisInput
 ): MarketIntelligence {
-  const { indicators, smc, currentPrice, currentTime } = input;
+  const { indicators, smc, currentPrice, currentTime, timeframe } = input;
 
   if (
     !Number.isFinite(currentPrice) ||
     currentPrice <= 0 ||
+    !Number.isFinite(currentTime) ||
+    !TIMEFRAME_SECONDS[timeframe] ||
     indicators.status !== "READY" ||
     smc.status !== "READY"
   ) {
@@ -192,11 +206,10 @@ export function analyzeMarket(
 
   if (
     latestStructure &&
-    Number.isFinite(currentTime) &&
-    currentTime !== undefined
+    Number.isFinite(currentTime)
   ) {
     const age = currentTime - latestStructure.time;
-    const maximumAge = MAX_STRUCTURE_AGE_CANDLES * 5 * 60;
+    const maximumAge = MAX_STRUCTURE_AGE_CANDLES * TIMEFRAME_SECONDS[timeframe];
 
     if (
       age >= 0 &&
