@@ -172,16 +172,17 @@ function findSwings(candles: SMCCandle[]) {
   return { highs, lows };
 }
 
-function latestConfirmedSwing(
+function latestAvailableConfirmedSwing(
   swings: Swing[],
-  index: number
+  index: number,
+  consumed: Set<number>
 ): Swing | undefined {
   for (let i = swings.length - 1; i >= 0; i--) {
-    if (swings[i].confirmedAt < index) {
-      return swings[i];
+    const swing = swings[i];
+    if (swing.confirmedAt < index && !consumed.has(swing.index)) {
+      return swing;
     }
   }
-
   return undefined;
 }
 
@@ -210,8 +211,8 @@ function detectStructure(
       current.close * 0.00001
     );
 
-    const latestHigh = latestConfirmedSwing(highs, i);
-    const latestLow = latestConfirmedSwing(lows, i);
+    const latestHigh = latestAvailableConfirmedSwing(highs, i, brokenHighs);
+    const latestLow = latestAvailableConfirmedSwing(lows, i, brokenLows);
 
     const bullishBreak =
       latestHigh !== undefined &&
@@ -303,16 +304,7 @@ function detectLiquiditySweeps(
         consumedHighs.add(latestHigh.index);
       }
 
-      if (bearishSweep) {
-        sweeps.push({
-          direction: "BEARISH",
-          level: latestHigh.price,
-          time: candle.time,
-          wick: candle.high,
-        });
-
-        consumedHighs.add(latestHigh.index);
-      }
+      if (bearishSweep) consumedHighs.add(latestHigh.index);
     }
 
     if (
@@ -339,24 +331,32 @@ function detectLiquiditySweeps(
         consumedLows.add(latestLow.index);
       }
 
-      if (bullishSweep) {
-        sweeps.push({
-          direction: "BULLISH",
-          level: latestLow.price,
-          time: candle.time,
-          wick: candle.low,
-        });
-
-        consumedLows.add(latestLow.index);
-      }
+      if (bullishSweep) consumedLows.add(latestLow.index);
     }
 
-    // Do not interpret one candle as two independent sweeps.
+    // A wide outside candle can pierce both sides of the range. It is
+    // ambiguous, so consume both tested liquidity levels but record neither
+    // side as a directional sweep.
     if (bullishSweep && bearishSweep) {
-      sweeps.splice(
-        sweeps.length - 2,
-        2
-      );
+      if (latestHigh) consumedHighs.add(latestHigh.index);
+      if (latestLow) consumedLows.add(latestLow.index);
+      continue;
+    }
+
+    if (bearishSweep && latestHigh) {
+      sweeps.push({
+        direction: "BEARISH",
+        level: latestHigh.price,
+        time: candle.time,
+        wick: candle.high,
+      });
+    } else if (bullishSweep && latestLow) {
+      sweeps.push({
+        direction: "BULLISH",
+        level: latestLow.price,
+        time: candle.time,
+        wick: candle.low,
+      });
     }
   }
 
