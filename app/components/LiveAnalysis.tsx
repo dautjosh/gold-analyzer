@@ -19,6 +19,7 @@ import {
   analyzeMarket,
   type MarketIntelligence,
 } from "../../lib/market-intelligence";
+import { analyzeFibonacci, type FibonacciAnalysis } from "../../lib/fibonacci";
 
 type MarketResponse = {
   success: boolean;
@@ -66,6 +67,9 @@ export default function LiveAnalysis({
 
   const [smc, setSmc] =
     useState<SMCAnalysis | null>(null);
+
+  const [fibonacci, setFibonacci] =
+    useState<FibonacciAnalysis | null>(null);
 
   const [intelligence, setIntelligence] =
     useState<MarketIntelligence | null>(null);
@@ -135,6 +139,7 @@ export default function LiveAnalysis({
         calculateIndicators(orderedCandles);
 
       const smcResult = analyzeSMC(orderedCandles);
+      const fibonacciResult = analyzeFibonacci(orderedCandles);
 
       if (
         indicatorResult.status !== "READY" ||
@@ -149,17 +154,21 @@ export default function LiveAnalysis({
         indicators: indicatorResult,
         smc: smcResult,
         currentPrice: latestCandle.close,
+        currentTime: latestCandle.time,
+        timeframe: requestedTimeframe,
       });
 
       setMarket(data);
       setIndicators(indicatorResult);
       setSmc(smcResult);
+      setFibonacci(fibonacciResult);
       setIntelligence(intelligenceResult);
       setAnalyzedTimeframe(requestedTimeframe);
     } catch (err) {
       setMarket(null);
       setIndicators(null);
       setSmc(null);
+      setFibonacci(null);
       setIntelligence(null);
       setAnalyzedTimeframe(null);
 
@@ -493,6 +502,35 @@ export default function LiveAnalysis({
               prediction or confirmed trade entry. It does not guarantee
               market direction.
             </p>
+          </div>
+
+          <div style={{ marginTop: 30 }}>
+            <h3 style={{ fontSize: 19, marginBottom: 5 }}>Fibonacci Research</h3>
+            <p style={muted}>Retracement levels measured from confirmed alternating swing pivots · {analyzedTimeframe}</p>
+            <div style={{ ...panel, marginTop: 14 }}>
+              {fibonacci?.status !== "READY" ? (
+                <p style={muted}>Fibonacci levels unavailable until a valid confirmed swing pair is identified.</p>
+              ) : (
+                <>
+                  <strong style={{ color: fibonacci.direction === "BULLISH" ? "#4ade80" : "#fb7185" }}>
+                    {fibonacci.direction} IMPULSE
+                  </strong>
+                  <p style={muted}>Swing range: {formatValue(fibonacci.swingLow)} – {formatValue(fibonacci.swingHigh)}</p>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 10, marginTop: 12 }}>
+                    {fibonacci.levels.map((level) => (
+                      <div key={level.label} style={{ ...panel, padding: 12 }}>
+                        <p style={muted}>{level.label}</p>
+                        <strong style={gold}>{formatValue(level.price)}</strong>
+                      </div>
+                    ))}
+                  </div>
+                  <p style={{ ...muted, marginTop: 12 }}>
+                    Nearest level: {fibonacci.nearestLevel?.label ?? "Unavailable"} · Distance: {formatValue(fibonacci.distanceToNearest)}
+                  </p>
+                </>
+              )}
+              <p style={{ ...muted, marginTop: 10 }}>{fibonacci?.message ?? "Fibonacci analysis has not been calculated."}</p>
+            </div>
           </div>
 
           <div style={{ marginTop: 30 }}>
