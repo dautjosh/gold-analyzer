@@ -423,7 +423,7 @@ export default function LiveAnalysis({
             ) : (
               <>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center" }}>
-                  <strong style={{ fontSize: 21, color: tradePlan.direction === "LONG" ? "#4ade80" : "#fb7185" }}>{tradePlan.direction} · {tradePlan.status.replaceAll("_", " ")}</strong>
+                  <strong style={{ fontSize: 21, color: tradePlan.direction === "LONG" ? "#4ade80" : "#fb7185" }}>{tradePlan.direction} · {tradePlan.status.replace(/_/g, " ")}</strong>
                   <span style={muted}>Expiry: {tradePlan.expiryBars} bars unless refreshed or invalidated</span>
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 10, marginTop: 14 }}>
