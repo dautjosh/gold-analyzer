@@ -273,8 +273,8 @@ function detectLiquiditySweeps(
 
     if (atr <= 0) continue;
 
-    const latestHigh = latestConfirmedSwing(highs, i);
-    const latestLow = latestConfirmedSwing(lows, i);
+    const latestHigh = latestAvailableConfirmedSwing(highs, i, consumedHighs);
+    const latestLow = latestAvailableConfirmedSwing(lows, i, consumedLows);
 
     let bearishSweep = false;
     let bullishSweep = false;
