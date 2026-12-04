@@ -58,7 +58,7 @@ export function analyzeFibonacci(input: Candle[]): FibonacciAnalysis {
     distanceToNearest: null,
     message: "Insufficient confirmed swing data for Fibonacci analysis.",
   };
-  if (!Array.isArray(input) || input.length < 30) return unavailable;
+  if (!Array.isArray(input) || input.length < 30) return unavailable();
 
   const candles = [...input]
     .filter((c) =>
