@@ -21,6 +21,7 @@ import {
 } from "../../lib/market-intelligence";
 import { analyzeFibonacci, type FibonacciAnalysis } from "../../lib/fibonacci";
 import { analyzeConfluence, type ConfluenceAnalysis } from "../../lib/confluence";
+import { buildTradePlan, type TradePlan } from "../../lib/trade-planner";
 
 type MarketResponse = {
   success: boolean;
@@ -74,6 +75,9 @@ export default function LiveAnalysis({
 
   const [confluence, setConfluence] =
     useState<ConfluenceAnalysis | null>(null);
+
+  const [tradePlan, setTradePlan] =
+    useState<TradePlan | null>(null);
 
   const [intelligence, setIntelligence] =
     useState<MarketIntelligence | null>(null);
@@ -152,6 +156,13 @@ export default function LiveAnalysis({
         currentTime: latestCandle.time,
         timeframe: requestedTimeframe,
       });
+      const tradePlanResult = buildTradePlan({
+        candles: orderedCandles,
+        indicators: indicatorResult,
+        smc: smcResult,
+        fibonacci: fibonacciResult,
+        confluence: confluenceResult,
+      });
 
       if (
         indicatorResult.status !== "READY" ||
@@ -175,6 +186,7 @@ export default function LiveAnalysis({
       setSmc(smcResult);
       setFibonacci(fibonacciResult);
       setConfluence(confluenceResult);
+      setTradePlan(tradePlanResult);
       setIntelligence(intelligenceResult);
       setAnalyzedTimeframe(requestedTimeframe);
     } catch (err) {
@@ -183,6 +195,7 @@ export default function LiveAnalysis({
       setSmc(null);
       setFibonacci(null);
       setConfluence(null);
+      setTradePlan(null);
       setIntelligence(null);
       setAnalyzedTimeframe(null);
 
@@ -395,6 +408,36 @@ export default function LiveAnalysis({
                 </div>
                 {confluence.warnings.length > 0 && <ul style={{ ...muted, paddingLeft: 18 }}>{confluence.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
                 <p style={muted}>{confluence.explanation}</p>
+              </>
+            )}
+          </div>
+
+          <div style={{ ...panel, marginBottom: 24, borderLeft: "3px solid #c89b3c" }}>
+            <h3 style={{ marginTop: 0, fontSize: 19 }}>Trade Planning</h3>
+            <p style={muted}>Research proposal only · no orders are placed. Entry zones require a completed-candle trigger and manual review.</p>
+            {!tradePlan || tradePlan.status === "NO_VALID_SETUP" ? (
+              <>
+                <strong style={{ color: "#fbbf24" }}>NO VALID SETUP</strong>
+                <p style={muted}>{tradePlan?.reason ?? "Trade planning is awaiting a completed market analysis."}</p>
+              </>
+            ) : (
+              <>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center" }}>
+                  <strong style={{ fontSize: 21, color: tradePlan.direction === "LONG" ? "#4ade80" : "#fb7185" }}>{tradePlan.direction} · {tradePlan.status.replaceAll("_", " ")}</strong>
+                  <span style={muted}>Expiry: {tradePlan.expiryBars} bars unless refreshed or invalidated</span>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 10, marginTop: 14 }}>
+                  <div style={{ ...panel, padding: 12 }}><p style={muted}>ENTRY ZONE</p><strong style={gold}>{formatValue(tradePlan.entryZone?.low)} – {formatValue(tradePlan.entryZone?.high)}</strong><p style={muted}>{tradePlan.entryZone?.source}</p></div>
+                  <div style={{ ...panel, padding: 12 }}><p style={muted}>CURRENT PRICE</p><strong>{formatValue(tradePlan.currentPrice)}</strong><p style={muted}>Distance to zone midpoint: {formatValue(tradePlan.distanceToEntry)}</p></div>
+                  <div style={{ ...panel, padding: 12 }}><p style={muted}>STOP LOSS</p><strong style={{ color: "#fb7185" }}>{formatValue(tradePlan.stopLoss)}</strong><p style={muted}>{tradePlan.stopReason}</p></div>
+                  <div style={{ ...panel, padding: 12 }}><p style={muted}>TP1 R:R</p><strong>{tradePlan.riskReward?.toFixed(2) ?? "Unavailable"} : 1</strong><p style={muted}>Based on the proposed entry midpoint</p></div>
+                </div>
+                <div style={{ marginTop: 14 }}>
+                  <strong>Structural targets</strong>
+                  {tradePlan.targets.length === 0 ? <p style={muted}>No validated structural targets.</p> : tradePlan.targets.map(target => <p key={target.label} style={muted}>{target.label}: {formatValue(target.price)} · {target.rewardRisk.toFixed(2)}R</p>)}
+                </div>
+                <p style={muted}>{tradePlan.invalidation}</p>
+                <p style={muted}>{tradePlan.reason}</p>
               </>
             )}
           </div>
