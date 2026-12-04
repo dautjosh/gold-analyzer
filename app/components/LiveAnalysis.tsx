@@ -614,7 +614,7 @@ export default function LiveAnalysis({
                     {fibonacci.direction} IMPULSE
                   </strong>
                   <p style={muted}>Swing range: {formatValue(fibonacci.swingLow)} – {formatValue(fibonacci.swingHigh)}</p>
-                  <p style={muted}>Impulse state: {fibonacci.retracementStatus}</p>
+                  <p style={muted}>Impulse state: {fibonacci.retracementStatus} · Retracement depth: {fibonacci.retracementDepth === null ? "Unavailable" : `${(fibonacci.retracementDepth * 100).toFixed(1)}%`}</p>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 10, marginTop: 12 }}>
                     {fibonacci.levels.map((level) => (
                       <div key={level.label} style={{ ...panel, padding: 12 }}>
