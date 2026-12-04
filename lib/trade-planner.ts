@@ -76,8 +76,9 @@ export function buildTradePlan(input: {
     if (gap.mitigated || (bullish ? gap.direction !== "BULLISH" : gap.direction !== "BEARISH")) continue;
     if (validZone(gap.bottom, gap.top)) candidates.push({ low: gap.bottom, high: gap.top, source: "Unmitigated fair value gap" });
   }
-  if (fibonacci.status === "READY" && fibonacci.direction === confluence.bias &&
-      fibonacci.nearestLevel && Number.isFinite(fibonacci.nearestLevel.price)) {
+  if (fibonacci.status === "READY" && fibonacci.retracementStatus === "RETRACING" &&
+      fibonacci.direction === confluence.bias && fibonacci.nearestLevel &&
+      Number.isFinite(fibonacci.nearestLevel.price)) {
     const level = fibonacci.nearestLevel.price;
     candidates.push({ low: level - tolerance, high: level + tolerance, source: `Fibonacci ${fibonacci.nearestLevel.label} retracement zone` });
   }
