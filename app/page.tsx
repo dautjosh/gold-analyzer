@@ -17,7 +17,7 @@ export default function Home() {
         <div className="brand">
           GOLD <span>AI ANALYZER</span>
         </div>
-        <div className="status">● LIVE DATA CONNECTION</div>
+        <div className="status">ANALYSIS ONLY</div>
       </header>
 
       <div className="main-content">
