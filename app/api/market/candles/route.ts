@@ -1,6 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { parseProviderDate } from "../../../lib/market-data";
+import { parseProviderDate } from "../../../../lib/market-data";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
