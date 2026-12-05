@@ -42,7 +42,7 @@ test("Fibonacci fails closed when history is insufficient", () => {
   assert.equal(result.status, "INSUFFICIENT_DATA");
   assert.equal(result.direction, "UNKNOWN");
   assert.equal(result.retracementStatus, "UNAVAILABLE");
-  assert.deepEqual(result.levels, []);
+  assert.equal(result.levels.length, 0);
 });
 
 test("Fibonacci rejects duplicate timestamps", () => {
