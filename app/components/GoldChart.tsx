@@ -21,6 +21,7 @@ type Candle = {
 type MarketResponse = {
   success: boolean;
   timeframe?: string;
+  dataStatus?: string;
   candles?: Candle[];
   error?: string;
   message?: string;
@@ -106,40 +107,47 @@ export default function GoldChart({ timeframe }: GoldChartProps) {
           );
         }
 
-        if (result.timeframe && result.timeframe !== timeframe) {
+        if (result.timeframe !== timeframe) {
           throw new Error(
-            `Timeframe mismatch: requested ${timeframe}, received ${result.timeframe}.`
+            `Timeframe mismatch: requested ${timeframe}, received ${result.timeframe || "unknown"}.`
           );
         }
 
-        const validCandles = result.candles
-          .filter(
-            (c) =>
-              Number.isFinite(c.time) &&
-              Number.isFinite(c.open) &&
-              Number.isFinite(c.high) &&
-              Number.isFinite(c.low) &&
-              Number.isFinite(c.close) &&
-              c.open > 0 &&
-              c.close > 0 &&
-              c.high >= Math.max(c.open, c.close, c.low) &&
-              c.low <= Math.min(c.open, c.close, c.high)
-          )
-          .sort((a, b) => a.time - b.time);
+        if (result.dataStatus !== "FRESH") {
+          throw new Error("Market feed is stale or unconfirmed. Chart data was not updated.");
+        }
 
-        const uniqueCandles = validCandles.filter(
-          (c, index, array) =>
-            index === 0 || c.time !== array[index - 1].time
-        );
+        const validCandles = result.candles;
+        if (validCandles.some((c) =>
+          !Number.isFinite(c.time) ||
+          !Number.isFinite(c.open) ||
+          !Number.isFinite(c.high) ||
+          !Number.isFinite(c.low) ||
+          !Number.isFinite(c.close) ||
+          c.time <= 0 ||
+          c.open <= 0 ||
+          c.close <= 0 ||
+          c.high < Math.max(c.open, c.close, c.low) ||
+          c.low > Math.min(c.open, c.close, c.high)
+        )) {
+          throw new Error("Provider returned malformed candle data. Chart update rejected.");
+        }
 
-        if (uniqueCandles.length === 0) {
+        const orderedCandles = [...validCandles].sort((a, b) => a.time - b.time);
+        for (let i = 1; i < orderedCandles.length; i++) {
+          if (orderedCandles[i].time <= orderedCandles[i - 1].time) {
+            throw new Error("Duplicate or out-of-order candle timestamps. Chart update rejected.");
+          }
+        }
+
+        if (orderedCandles.length === 0) {
           throw new Error("No valid candles received.");
         }
 
         if (cancelled) return;
 
         series.setData(
-          uniqueCandles.map((c) => ({
+          orderedCandles.map((c) => ({
             time: c.time as UTCTimestamp,
             open: c.open,
             high: c.high,
@@ -151,7 +159,7 @@ export default function GoldChart({ timeframe }: GoldChartProps) {
         chart.timeScale().fitContent();
 
         setStatus(
-          `MARKET DATA · ${uniqueCandles.length} candles · ${timeframe} · Updated ${new Date().toLocaleTimeString()}`
+          `MARKET DATA · ${orderedCandles.length} candles · ${timeframe} · Updated ${new Date().toLocaleTimeString()}`
         );
       } catch (error) {
         if (!cancelled) {
