@@ -62,7 +62,7 @@ function errorResponse(
   );
 }
 
-function parseDate(value: string): number | null {
+export function parseDate(value: string): number | null {
   if (typeof value !== "string" || value.trim() === "") return null;
 
   const raw = value.trim();
