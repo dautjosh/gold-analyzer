@@ -57,8 +57,11 @@ async function researchTimeframe(timeframe: ResearchTimeframe): Promise<Timefram
   }
 
   const now = Math.floor(Date.now() / 1000);
-  const candles = [...data.candles].sort((a, b) => a.time - b.time)
-    .filter(candle => candle.time + SECONDS[timeframe] <= now);
+  // The API route guarantees chronological order. Do not sort here: sorting
+  // would conceal an upstream ordering defect instead of failing closed.
+  const candles = data.candles.filter(
+    candle => candle.time + SECONDS[timeframe] <= now
+  );
 
   if (candles.length < 200) {
     throw new Error(`${timeframe}: fewer than 200 completed candles are available.`);
