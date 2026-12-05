@@ -33,11 +33,11 @@ The market endpoint is `/api/market/candles?timeframe=M15`. Supported values are
 
 ## Validation
 
-- `npm test` runs deterministic Smart Money Concepts tests.
+- `npm test` runs deterministic indicator, Smart Money Concepts and multi-timeframe regression tests, including missing, duplicate and conflicting timeframe fail-safe cases.
 - `npm run build` performs the optimized Next.js production build and TypeScript validation.
 - `npm run lint` runs ESLint; resolve all reported issues before release.
 
-GitHub Actions runs the production build on pushes to the development branch.
+GitHub Actions runs the deterministic test suite, ESLint and optimized production build for development-branch pushes and pull requests.
 
 ## Deployment
 
