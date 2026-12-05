@@ -131,26 +131,61 @@ export async function GET(request: NextRequest) {
       signal: AbortSignal.timeout(15000),
     });
 
-    if (!response.ok) {
+    // Twelve Data may return structured JSON errors with either
+    // successful or unsuccessful HTTP status codes. Always inspect the
+    // response body before deciding why the request failed.
+    let data: ProviderResponse;
+    try {
+      data = await response.json() as ProviderResponse;
+    } catch {
       return errorResponse(
-        "The market data provider is temporarily unavailable.",
+        `Twelve Data returned an unreadable response (HTTP ${response.status}).`,
         502
       );
     }
 
-    const data = await response.json() as ProviderResponse;
+    if (!response.ok || data.status === "error" || !data.values) {
+      const providerCode = data.code ?? response.status;
+      const providerMessage = data.message ?? "";
 
-    if (data.status === "error" || !data.values) {
-      const message = data.message || "No market data returned.";
+      if (providerCode === 401) {
+        return errorResponse(
+          "Twelve Data rejected the API key (401). Check that the saved key is current and has no extra spaces.",
+          502
+        );
+      }
 
-      const status =
-        data.code === 401 || data.code === 403
-          ? 502
-          : 503;
+      if (providerCode === 403) {
+        return errorResponse(
+          "Twelve Data denied access to XAU/USD (403). Check whether your subscription permits this instrument and interval.",
+          502
+        );
+      }
+
+      if (providerCode === 429) {
+        return errorResponse(
+          "Twelve Data API limit reached (429). Wait for the quota window to reset before retrying.",
+          429
+        );
+      }
+
+      if (providerCode === 400) {
+        return errorResponse(
+          `Twelve Data rejected the request (400): ${providerMessage || "Invalid request parameters."}`,
+          400
+        );
+      }
+
+      if (providerCode >= 500) {
+        return errorResponse(
+          "Twelve Data is experiencing a server-side problem. Please retry later.",
+          502
+        );
+      }
 
       return errorResponse(
-        `Twelve Data: ${message}`,
-        status
+        `Twelve Data request failed (HTTP ${response.status}, code ${providerCode}). ${providerMessage}`.trim(),
+        502
       );
     }
 
