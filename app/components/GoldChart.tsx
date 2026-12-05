@@ -133,13 +133,15 @@ export default function GoldChart({ timeframe }: GoldChartProps) {
           throw new Error("Provider returned malformed candle data. Chart update rejected.");
         }
 
-        const orderedCandles = [...validCandles].sort((a, b) => a.time - b.time);
-        for (let i = 1; i < orderedCandles.length; i++) {
-          if (orderedCandles[i].time <= orderedCandles[i - 1].time) {
+        // The server normalizes provider output to chronological order.
+        // Preserve that order here so a malformed response cannot be hidden.
+        for (let i = 1; i < validCandles.length; i++) {
+          if (validCandles[i].time <= validCandles[i - 1].time) {
             throw new Error("Duplicate or out-of-order candle timestamps. Chart update rejected.");
           }
         }
 
+        const orderedCandles = validCandles;
         if (orderedCandles.length === 0) {
           throw new Error("No valid candles received.");
         }
