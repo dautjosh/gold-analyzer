@@ -74,7 +74,7 @@ function parseDate(value: string): number | null {
 
   // Twelve Data is requested in UTC. Preserve an explicit timezone if
   // the provider includes one; otherwise interpret its timestamp as UTC.
-  const hasTimezone = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(normalized);
+  const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
   const timestamp = Date.parse(hasTimezone ? normalized : `${normalized}Z`);
 
   return Number.isFinite(timestamp) ? timestamp : null;
