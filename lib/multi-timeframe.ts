@@ -63,6 +63,9 @@ export function analyzeMultiTimeframe(
   input: TimeframeResearch[]
 ): MultiTimeframeAnalysis {
   const byTimeframe = new Map(input.map(item => [item.timeframe, item]));
+  const duplicates = input
+    .map(item => item.timeframe)
+    .filter((timeframe, index, all) => all.indexOf(timeframe) !== index);
   const missing = REQUIRED.filter(timeframe => !byTimeframe.has(timeframe));
   const rows = REQUIRED.map(timeframe => {
     const research = byTimeframe.get(timeframe);
@@ -77,6 +80,7 @@ export function analyzeMultiTimeframe(
 
   const warnings: string[] = [];
   if (missing.length) warnings.push(`Missing timeframe data: ${missing.join(", ")}.`);
+  if (duplicates.length) warnings.push(`Duplicate timeframe data: ${[...new Set(duplicates)].join(", ")}.`);
 
   const macro = rows.filter(row => row.role === "MACRO");
   const setup = rows.filter(row => row.role === "SETUP");
@@ -97,7 +101,7 @@ export function analyzeMultiTimeframe(
     bearishSetup > bullishSetup ? "BEARISH" : "NEUTRAL";
 
   const triggerConfirmed = !!trigger && trigger.direction !== "NEUTRAL";
-  const complete = missing.length === 0;
+  const complete = missing.length === 0 && duplicates.length === 0;
 
   if (!complete) {
     warnings.push("A complete six-timeframe assessment is required; no directional conclusion is issued.");
