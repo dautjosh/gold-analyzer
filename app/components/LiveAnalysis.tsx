@@ -444,7 +444,7 @@ export default function LiveAnalysis({
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 10, marginTop: 14 }}>
                   <div style={{ ...panel, padding: 12 }}><p style={muted}>ENTRY ZONE</p><strong style={gold}>{formatValue(tradePlan.entryZone?.low)} – {formatValue(tradePlan.entryZone?.high)}</strong><p style={muted}>{tradePlan.entryZone?.source}</p></div>
-                  <div style={{ ...panel, padding: 12 }}><p style={muted}>CURRENT PRICE</p><strong>{formatValue(tradePlan.currentPrice)}</strong><p style={muted}>Distance to zone midpoint: {formatValue(tradePlan.distanceToEntry)}</p></div>
+                  <div style={{ ...panel, padding: 12 }}><p style={muted}>LATEST CLOSED PRICE</p><strong>{formatValue(tradePlan.currentPrice)}</strong><p style={muted}>Distance to zone midpoint: {formatValue(tradePlan.distanceToEntry)}</p></div>
                   <div style={{ ...panel, padding: 12 }}><p style={muted}>STOP LOSS</p><strong style={{ color: "#fb7185" }}>{formatValue(tradePlan.stopLoss)}</strong><p style={muted}>{tradePlan.stopReason}</p></div>
                   <div style={{ ...panel, padding: 12 }}><p style={muted}>TP1 R:R</p><strong>{tradePlan.riskReward?.toFixed(2) ?? "Unavailable"} : 1</strong><p style={muted}>Based on the proposed entry midpoint</p></div>
                 </div>
