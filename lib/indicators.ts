@@ -235,9 +235,13 @@ export function calculateIndicators(
 ): IndicatorResult {
   if (!Array.isArray(input)) return emptyResult();
 
-  const candles = [...input]
-    .filter(isValidCandle)
-    .sort((a, b) => a.time - b.time);
+  // Never silently discard malformed provider bars: doing so can distort
+  // indicator windows and create a plausible-looking but false analysis.
+  if (input.some((candle) => !isValidCandle(candle))) {
+    return emptyResult();
+  }
+
+  const candles = [...input].sort((a, b) => a.time - b.time);
 
   if (candles.length < MIN_CANDLES) {
     return emptyResult();
