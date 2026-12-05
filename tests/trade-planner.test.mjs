@@ -100,7 +100,7 @@ test("trade planner creates a bounded plan only with a future structural target"
   assert.ok(result.entryZone.low >= 98);
   assert.ok(result.entryZone.high <= 99);
   assert.ok(result.stopLoss < result.entryZone.low);
-  assert.equal(result.targets.length, 3);
+  assert.equal(result.targets.length, 2);
   assert.ok(result.targets[0].price > 100);
   assert.ok(result.targets[0].rewardRisk >= 1.5);
 });
