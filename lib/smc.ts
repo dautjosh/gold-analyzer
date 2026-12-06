@@ -581,14 +581,16 @@ export function analyzeSMC(
 
   if (!Array.isArray(input)) return empty;
 
-  const candles = input
-    .filter(validCandle)
-    .sort((a, b) => a.time - b.time);
+  if (input.some(candle => !validCandle(candle))) return empty;
+
+  const candles = [...input];
 
   if (candles.length < MIN_CANDLES) {
     return empty;
   }
 
+  // Keep the provider's chronological sequence intact; never repair an
+  // ordering defect silently before detecting price-action events.
   for (let i = 1; i < candles.length; i++) {
     if (candles[i].time <= candles[i - 1].time) {
       return empty;
