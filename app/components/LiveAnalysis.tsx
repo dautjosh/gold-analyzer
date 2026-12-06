@@ -176,7 +176,10 @@ export default function LiveAnalysis({
       const indicatorResult =
         calculateIndicators(closedCandles);
 
-      const smcResult = analyzeSMC(closedCandles);
+      const smcResult = analyzeSMC(
+        closedCandles,
+        6 * TIMEFRAME_SECONDS[requestedTimeframe]
+      );
       const fibonacciResult = analyzeFibonacci(closedCandles);
       const confluenceResult = analyzeConfluence({
         candles: closedCandles,

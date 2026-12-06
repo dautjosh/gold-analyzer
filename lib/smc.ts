@@ -175,11 +175,16 @@ function findSwings(candles: SMCCandle[]) {
 function latestAvailableConfirmedSwing(
   swings: Swing[],
   index: number,
-  consumed: Set<number>
+  consumed: Set<number>,
+  maximumAgeBars = Number.POSITIVE_INFINITY
 ): Swing | undefined {
   for (let i = swings.length - 1; i >= 0; i--) {
     const swing = swings[i];
-    if (swing.confirmedAt < index && !consumed.has(swing.index)) {
+    if (
+      swing.confirmedAt < index &&
+      index - swing.confirmedAt <= maximumAgeBars &&
+      !consumed.has(swing.index)
+    ) {
       return swing;
     }
   }
@@ -273,8 +278,10 @@ function detectLiquiditySweeps(
 
     if (atr <= 0) continue;
 
-    const latestHigh = latestAvailableConfirmedSwing(highs, i, consumedHighs);
-    const latestLow = latestAvailableConfirmedSwing(lows, i, consumedLows);
+    // Sweeps should reference nearby, still-relevant liquidity rather than
+    // repeatedly treating very old swing levels as current pools.
+    const latestHigh = latestAvailableConfirmedSwing(highs, i, consumedHighs, 40);
+    const latestLow = latestAvailableConfirmedSwing(lows, i, consumedLows, 40);
 
     let bearishSweep = false;
     let bullishSweep = false;
@@ -566,7 +573,8 @@ function deduplicateOrderBlocks(blocks: OrderBlock[]): OrderBlock[] {
 }
 
 export function analyzeSMC(
-  input: SMCCandle[]
+  input: SMCCandle[],
+  maxStructureAgeSeconds = Number.POSITIVE_INFINITY
 ): SMCAnalysis {
   const empty: SMCAnalysis = {
     status: "INSUFFICIENT_DATA",
@@ -629,10 +637,20 @@ export function analyzeSMC(
   );
 
   const latestEvent = structure[structure.length - 1];
+  const latestCandleTime = candles[candles.length - 1].time;
+  const structureAge = latestEvent
+    ? latestCandleTime - latestEvent.time
+    : Number.POSITIVE_INFINITY;
 
-  const trend = latestEvent
-    ? latestEvent.direction
-    : "RANGING";
+  // Do not label an old break as the current trend. Callers may supply a
+  // timeframe-aware freshness window; UNKNOWN means no recent break confirmed.
+  const trend =
+    latestEvent &&
+    Number.isFinite(structureAge) &&
+    structureAge >= 0 &&
+    structureAge <= maxStructureAgeSeconds
+      ? latestEvent.direction
+      : "UNKNOWN";
 
   return {
     status: "READY",

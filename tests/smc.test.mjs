@@ -74,3 +74,14 @@ test("SMC output maintains valid zones and chronological event records", () => {
   assert.equal(new Set(sweepTimes).size, sweepTimes.length,
     "one candle must not be recorded as multiple directional sweeps");
 });
+
+
+test("SMC does not label historical structure as the current trend", () => {
+  const candles = makeCandles();
+  const result = analyzeSMC(candles, 0);
+  assert.equal(result.status, "READY");
+  const latestEvent = result.structure.at(-1);
+  if (latestEvent && latestEvent.time < candles.at(-1).time) {
+    assert.equal(result.trend, "UNKNOWN");
+  }
+});
