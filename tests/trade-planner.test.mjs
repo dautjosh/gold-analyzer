@@ -55,6 +55,11 @@ function makeInput(overrides = {}) {
       levels: [], nearestLevel: null, distanceToNearest: null,
       message: "Unavailable",
     },
+    multiTimeframe: {
+      generatedAt: Date.now(), status: "READY", bias: "BULLISH", decision: "BUY_BIAS",
+      phase: "ALIGNED", higherTimeframeAgreement: 3, setupTimeframeAgreement: 2,
+      triggerConfirmed: true, rows: [], warnings: [], explanation: "Aligned.",
+    },
     confluence: {
       status: "READY", bias: "BULLISH", action: "BUY_BIAS",
       confirmedCategories: 3, bullishCategories: 3, bearishCategories: 0,
@@ -103,4 +108,32 @@ test("trade planner creates a bounded plan only with a future structural target"
   assert.equal(result.targets.length, 2);
   assert.ok(result.targets[0].price > 100);
   assert.ok(result.targets[0].rewardRisk >= 1.5);
+});
+
+
+test("trade planner fails closed when six-timeframe research has not been run", () => {
+  const result = buildTradePlan(makeInput({ multiTimeframe: null }));
+  assert.equal(result.status, "NO_VALID_SETUP");
+  assert.equal(result.direction, "NONE");
+  assert.match(result.reason, /has not been run/);
+});
+
+test("trade planner fails closed when the M5 trigger is not confirmed", () => {
+  const input = makeInput({ multiTimeframe: { ...makeInput().multiTimeframe, triggerConfirmed: false, phase: "WAITING_FOR_TRIGGER", decision: "WAIT" } });
+  const result = buildTradePlan(input);
+  assert.equal(result.status, "NO_VALID_SETUP");
+  assert.equal(result.direction, "NONE");
+});
+
+test("trade planner fails closed when multi-timeframe research is stale", () => {
+  const input = makeInput({ multiTimeframe: { ...makeInput().multiTimeframe, generatedAt: Date.now() - 180_000 } });
+  const result = buildTradePlan(input);
+  assert.equal(result.status, "NO_VALID_SETUP");
+  assert.match(result.reason, /older than two minutes/);
+});
+
+test("trade planner fails closed when multi-timeframe direction conflicts with confluence", () => {
+  const input = makeInput({ multiTimeframe: { ...makeInput().multiTimeframe, decision: "SELL_BIAS", bias: "BEARISH" } });
+  const result = buildTradePlan(input);
+  assert.equal(result.status, "NO_VALID_SETUP");
 });
