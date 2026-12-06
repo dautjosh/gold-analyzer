@@ -23,6 +23,7 @@ import { analyzeFibonacci, type FibonacciAnalysis } from "../../lib/fibonacci";
 import { analyzeConfluence, type ConfluenceAnalysis } from "../../lib/confluence";
 import { buildTradePlan, type TradePlan } from "../../lib/trade-planner";
 import type { MultiTimeframeAnalysis } from "../../lib/multi-timeframe";
+import { hasFreshCompletedCandle } from "../../lib/market-data";
 
 type MarketResponse = {
   success: boolean;
