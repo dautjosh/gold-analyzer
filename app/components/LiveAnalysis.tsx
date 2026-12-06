@@ -111,6 +111,19 @@ export default function LiveAnalysis({
     setTradePlan(null);
   }, [multiTimeframe, timeframe, instrument]);
 
+  useEffect(() => {
+    // Never leave the previous instrument's calculations visible after switching markets.
+    setIndicators(null);
+    setSmc(null);
+    setFibonacci(null);
+    setConfluence(null);
+    setTradePlan(null);
+    setIntelligence(null);
+    setMarket(null);
+    setAnalyzedTimeframe(null);
+    setError("");
+  }, [instrument]);
+
   async function loadAnalysis() {
     if (loading) return;
 
