@@ -8,7 +8,7 @@ import {
   ColorType,
   type UTCTimestamp,
 } from "lightweight-charts";
-import type { Timeframe } from "../page";
+import type { Instrument, Timeframe } from "../page";
 
 type Candle = {
   time: number;
@@ -29,9 +29,10 @@ type MarketResponse = {
 
 type GoldChartProps = {
   timeframe: Timeframe;
+  instrument: Instrument;
 };
 
-export default function GoldChart({ timeframe }: GoldChartProps) {
+export default function GoldChart({ timeframe, instrument }: GoldChartProps) {
   const chartContainer = useRef<HTMLDivElement>(null);
   const loadCandlesRef = useRef<(() => Promise<void>) | null>(null);
 
@@ -91,11 +92,11 @@ export default function GoldChart({ timeframe }: GoldChartProps) {
 
       inFlight = true;
       setLoading(true);
-      setStatus(`Loading ${timeframe} candles...`);
+      setStatus(`Loading ${instrument} ${timeframe} candles...`);
 
       try {
         const response = await fetch(
-          `/api/market/candles?timeframe=${timeframe}`,
+          `/api/market/candles?timeframe=${timeframe}&instrument=${encodeURIComponent(instrument)}`,
           { cache: "no-store" }
         );
 
@@ -161,7 +162,7 @@ export default function GoldChart({ timeframe }: GoldChartProps) {
         chart.timeScale().fitContent();
 
         setStatus(
-          `MARKET DATA · ${orderedCandles.length} candles · ${timeframe} · Updated ${new Date().toLocaleTimeString()}`
+          `MARKET DATA · ${instrument} · ${orderedCandles.length} candles · ${timeframe} · Updated ${new Date().toLocaleTimeString()}`
         );
       } catch (error) {
         if (!cancelled) {
@@ -185,7 +186,7 @@ export default function GoldChart({ timeframe }: GoldChartProps) {
       resizeObserver.disconnect();
       chart.remove();
     };
-  }, [timeframe]);
+  }, [timeframe, instrument]);
 
   return (
     <section
@@ -209,7 +210,7 @@ export default function GoldChart({ timeframe }: GoldChartProps) {
         }}
       >
         <div>
-          <h2 style={{ margin: 0, fontSize: 19 }}>XAU/USD Live Chart</h2>
+          <h2 style={{ margin: 0, fontSize: 19 }}>{instrument} Live Chart</h2>
           <p style={{ color: "#93a0b2", fontSize: 12, margin: "5px 0 0" }}>
             Twelve Data · Manual refresh only · {timeframe}
           </p>
