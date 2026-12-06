@@ -208,11 +208,7 @@ export default function LiveAnalysis({
       }
 
       const intelligenceResult = analyzeMarket({
-        indicators: indicatorResult,
-        smc: smcResult,
-        currentPrice: latestCandle.close,
-        currentTime: nowSeconds,
-        timeframe: requestedTimeframe,
+        confluence: confluenceResult,
       });
 
       setMarket(data);

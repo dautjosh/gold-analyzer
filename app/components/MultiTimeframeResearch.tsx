@@ -82,10 +82,7 @@ async function researchTimeframe(timeframe: ResearchTimeframe): Promise<Timefram
   const confluence = analyzeConfluence({
     candles, indicators, smc, fibonacci, currentTime: now, timeframe,
   });
-  const intelligence = analyzeMarket({
-    indicators, smc, currentPrice: candles[candles.length - 1].close,
-    currentTime: now, timeframe,
-  });
+  const intelligence = analyzeMarket({ confluence });
 
   return { timeframe, intelligence, confluence };
 }
