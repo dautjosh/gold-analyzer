@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Timeframe } from "../page";
 
 import {
@@ -102,6 +102,11 @@ export default function LiveAnalysis({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    // A changed timeframe or a new/expired research scan invalidates any prior plan.
+    setTradePlan(null);
+  }, [multiTimeframe, timeframe]);
 
   async function loadAnalysis() {
     if (loading) return;
