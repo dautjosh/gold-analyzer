@@ -2,6 +2,7 @@ import type { Candle, IndicatorResult } from "./indicators";
 import type { SMCAnalysis } from "./smc";
 import type { FibonacciAnalysis } from "./fibonacci";
 import type { ConfluenceAnalysis } from "./confluence";
+import type { MultiTimeframeAnalysis } from "./multi-timeframe";
 
 export type TradePlanStatus =
   | "ENTRY_ZONE_ACTIVE"
@@ -45,8 +46,23 @@ export function buildTradePlan(input: {
   smc: SMCAnalysis;
   fibonacci: FibonacciAnalysis;
   confluence: ConfluenceAnalysis;
+  multiTimeframe?: MultiTimeframeAnalysis | null;
 }): TradePlan {
-  const { candles, indicators, smc, fibonacci, confluence } = input;
+  const { candles, indicators, smc, fibonacci, confluence, multiTimeframe } = input;
+  const matchingMtfDecision = confluence.action === "BUY_BIAS" ? "BUY_BIAS" :
+    confluence.action === "SELL_BIAS" ? "SELL_BIAS" : "WAIT";
+  const mtfAge = multiTimeframe ? Date.now() - multiTimeframe.generatedAt : Infinity;
+  const mtfFresh = Number.isFinite(mtfAge) && mtfAge >= 0 && mtfAge <= 120_000;
+  const mtfQualified = mtfFresh && multiTimeframe?.status === "READY" &&
+    multiTimeframe.phase === "ALIGNED" && multiTimeframe.triggerConfirmed &&
+    multiTimeframe.decision === matchingMtfDecision && matchingMtfDecision !== "WAIT";
+  if (!mtfQualified) {
+    return { ...EMPTY, reason: !multiTimeframe
+      ? "Six-timeframe research has not been run. WAIT; no trade plan is generated."
+      : !mtfFresh
+        ? "Six-timeframe research is missing or older than two minutes. Run a fresh scan; no trade plan is generated."
+        : "Six-timeframe research is incomplete, conflicting, lacks an M5 trigger, or disagrees with the selected timeframe. WAIT; no trade plan is generated." };
+  }
   if (!Array.isArray(candles) || candles.length < 200 ||
       indicators.status !== "READY" || smc.status !== "READY" ||
       confluence.status !== "READY" ||

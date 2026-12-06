@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Timeframe } from "../page";
 
 import {
@@ -22,6 +22,7 @@ import {
 import { analyzeFibonacci, type FibonacciAnalysis } from "../../lib/fibonacci";
 import { analyzeConfluence, type ConfluenceAnalysis } from "../../lib/confluence";
 import { buildTradePlan, type TradePlan } from "../../lib/trade-planner";
+import type { MultiTimeframeAnalysis } from "../../lib/multi-timeframe";
 
 type MarketResponse = {
   success: boolean;
@@ -68,10 +69,12 @@ const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
 
 type LiveAnalysisProps = {
   timeframe: Timeframe;
+  multiTimeframe: MultiTimeframeAnalysis | null;
 };
 
 export default function LiveAnalysis({
   timeframe,
+  multiTimeframe,
 }: LiveAnalysisProps) {
   const [indicators, setIndicators] =
     useState<IndicatorResult | null>(null);
@@ -99,6 +102,11 @@ export default function LiveAnalysis({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    // A changed timeframe or a new/expired research scan invalidates any prior plan.
+    setTradePlan(null);
+  }, [multiTimeframe, timeframe]);
 
   async function loadAnalysis() {
     if (loading) return;
@@ -184,6 +192,7 @@ export default function LiveAnalysis({
         smc: smcResult,
         fibonacci: fibonacciResult,
         confluence: confluenceResult,
+        multiTimeframe,
       });
 
       if (
@@ -444,7 +453,7 @@ export default function LiveAnalysis({
 
           <div style={{ ...panel, marginBottom: 24, borderLeft: "3px solid #c89b3c" }}>
             <h3 style={{ marginTop: 0, fontSize: 19 }}>Trade Planning</h3>
-            <p style={muted}>Research proposal only · no orders are placed. Entry zones require a completed-candle trigger and manual review.</p>
+            <p style={muted}>Research proposal only · no orders are placed. A fresh, fully aligned six-timeframe scan including M5 trigger is mandatory before any entry plan can appear.</p>
             {!tradePlan || tradePlan.status === "NO_VALID_SETUP" ? (
               <>
                 <strong style={{ color: "#fbbf24" }}>NO VALID SETUP</strong>

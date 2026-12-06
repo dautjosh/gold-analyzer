@@ -11,6 +11,7 @@ export type TimeframeResearch = {
 };
 
 export type MultiTimeframeAnalysis = {
+  generatedAt: number;
   status: "READY" | "INCOMPLETE";
   bias: Direction;
   decision: "BUY_BIAS" | "SELL_BIAS" | "WAIT";
@@ -145,6 +146,7 @@ export function analyzeMultiTimeframe(
     "ALIGNED";
 
   return {
+    generatedAt: Date.now(),
     status: complete ? "READY" : "INCOMPLETE",
     bias: aligned ? macroBias : "NEUTRAL",
     decision,

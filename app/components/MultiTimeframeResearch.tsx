@@ -90,7 +90,11 @@ async function researchTimeframe(timeframe: ResearchTimeframe): Promise<Timefram
   return { timeframe, intelligence, confluence };
 }
 
-export default function MultiTimeframeResearch() {
+type MultiTimeframeResearchProps = {
+  onAnalysis: (analysis: MultiTimeframeAnalysis | null) => void;
+};
+
+export default function MultiTimeframeResearch({ onAnalysis }: MultiTimeframeResearchProps) {
   const [analysis, setAnalysis] = useState<MultiTimeframeAnalysis | null>(null);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState("");
@@ -101,6 +105,7 @@ export default function MultiTimeframeResearch() {
     if (loading) return;
     setLoading(true);
     setError("");
+    onAnalysis(null);
     setProgress("Preparing six-timeframe research...");
     try {
       let results: TimeframeResearch[];
@@ -133,7 +138,9 @@ export default function MultiTimeframeResearch() {
         cache.current = failures.length === 0 ? { at: Date.now(), result: results } : null;
         if (failures.length) setError(failures.join(" "));
       }
-      setAnalysis(analyzeMultiTimeframe(results));
+      const nextAnalysis = analyzeMultiTimeframe(results);
+      setAnalysis(nextAnalysis);
+      onAnalysis(nextAnalysis);
     } finally {
       setLoading(false);
       setProgress("");
