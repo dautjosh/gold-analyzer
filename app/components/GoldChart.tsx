@@ -20,6 +20,7 @@ type Candle = {
 
 type MarketResponse = {
   success: boolean;
+  symbol?: string;
   timeframe?: string;
   dataStatus?: string;
   candles?: Candle[];
@@ -106,6 +107,10 @@ export default function GoldChart({ timeframe, instrument }: GoldChartProps) {
           throw new Error(
             result.error || result.message || "Market data unavailable."
           );
+        }
+
+        if (result.symbol !== instrument) {
+          throw new Error(`Instrument mismatch: requested ${instrument}, received ${result.symbol || "unknown"}.`);
         }
 
         if (result.timeframe !== timeframe) {
