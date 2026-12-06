@@ -241,13 +241,14 @@ export function calculateIndicators(
     return emptyResult();
   }
 
-  const candles = [...input].sort((a, b) => a.time - b.time);
+  const candles = [...input];
 
   if (candles.length < MIN_CANDLES) {
     return emptyResult();
   }
 
-  // Reject duplicate or non-increasing timestamps.
+  // Reject duplicate or out-of-order timestamps instead of silently sorting
+  // malformed provider data into an apparently valid indicator series.
   for (let i = 1; i < candles.length; i++) {
     if (candles[i].time <= candles[i - 1].time) {
       return emptyResult();
