@@ -15,3 +15,31 @@ export function parseProviderDate(value: string): number | null {
 
   return Number.isFinite(timestamp) ? timestamp : null;
 }
+
+
+/**
+ * A provider can report a fresh forming bar while its latest completed bar
+ * is already too old for current analysis. Fail closed when that completed
+ * bar is more than two timeframe intervals old.
+ */
+export function hasFreshCompletedCandle(
+  candles: Array<{ time: number }>,
+  intervalSeconds: number,
+  nowSeconds: number,
+  maximumAgeIntervals = 2,
+): boolean {
+  if (!Array.isArray(candles) || candles.length === 0 ||
+      !Number.isFinite(intervalSeconds) || intervalSeconds <= 0 ||
+      !Number.isFinite(nowSeconds) ||
+      !Number.isFinite(maximumAgeIntervals) || maximumAgeIntervals < 0) {
+    return false;
+  }
+
+  const latestCompleted = candles
+    .filter(candle => Number.isFinite(candle.time) && candle.time + intervalSeconds <= nowSeconds)
+    .at(-1);
+  if (!latestCompleted) return false;
+
+  const ageSinceClose = nowSeconds - (latestCompleted.time + intervalSeconds);
+  return ageSinceClose >= 0 && ageSinceClose <= intervalSeconds * maximumAgeIntervals;
+}
