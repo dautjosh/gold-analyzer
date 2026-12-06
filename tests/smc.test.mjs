@@ -48,6 +48,14 @@ test("SMC rejects duplicate timestamps instead of fabricating structure", () => 
   assert.equal(result.trend, "UNKNOWN");
 });
 
+test("SMC rejects out-of-order timestamps instead of sorting them", () => {
+  const candles = makeCandles();
+  [candles[60], candles[61]] = [candles[61], candles[60]];
+  const result = analyzeSMC(candles);
+  assert.equal(result.status, "INSUFFICIENT_DATA");
+  assert.equal(result.trend, "UNKNOWN");
+});
+
 test("SMC output maintains valid zones and chronological event records", () => {
   const result = analyzeSMC(makeCandles());
   assert.equal(result.status, "READY");

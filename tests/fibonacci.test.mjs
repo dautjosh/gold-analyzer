@@ -53,6 +53,14 @@ test("Fibonacci rejects duplicate timestamps", () => {
   assert.match(result.message, /Duplicate or out-of-order/);
 });
 
+test("Fibonacci rejects out-of-order timestamps instead of sorting them", () => {
+  const candles = makeCandles();
+  [candles[60], candles[61]] = [candles[61], candles[60]];
+  const result = analyzeFibonacci(candles);
+  assert.equal(result.status, "INSUFFICIENT_DATA");
+  assert.match(result.message, /Duplicate or out-of-order/);
+});
+
 test("Fibonacci returns finite ordered retracement levels for a valid swing", () => {
   const result = analyzeFibonacci(makeCandles());
   assert.equal(result.status, "READY");

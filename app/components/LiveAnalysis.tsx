@@ -57,6 +57,15 @@ const formatValue = (value: number | null | undefined) =>
     ? "Unavailable"
     : value.toFixed(2);
 
+const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
+  M5: 300,
+  M15: 900,
+  M30: 1800,
+  H1: 3600,
+  H4: 14400,
+  D1: 86400,
+};
+
 type LiveAnalysisProps = {
   timeframe: Timeframe;
 };
@@ -133,23 +142,20 @@ export default function LiveAnalysis({
         );
       }
 
-      const orderedCandles = [...data.candles].sort(
-        (a, b) => a.time - b.time
-      );
+      const orderedCandles = [...data.candles];
+      // Validate the provider's sequence before excluding the still-forming bar.
+      // Sorting here could hide duplicate/out-of-order feed defects.
+      for (let i = 1; i < orderedCandles.length; i++) {
+        if (orderedCandles[i].time <= orderedCandles[i - 1].time) {
+          throw new Error("Market data contains duplicate or out-of-order candle timestamps. Analysis has been stopped.");
+        }
+      }
 
-      const timeframeSeconds: Record<Timeframe, number> = {
-        M5: 300,
-        M15: 900,
-        M30: 1800,
-        H1: 3600,
-        H4: 14400,
-        D1: 86400,
-      };
       const nowSeconds = Math.floor(Date.now() / 1000);
       // Exclude the still-forming candle so indicators, structure and patterns
       // are calculated only from completed market bars.
       const closedCandles = orderedCandles.filter(
-        (candle) => candle.time + timeframeSeconds[requestedTimeframe] <= nowSeconds
+        (candle) => candle.time + TIMEFRAME_SECONDS[requestedTimeframe] <= nowSeconds
       );
       const latestCandle = closedCandles.at(-1);
 
@@ -237,7 +243,15 @@ export default function LiveAnalysis({
     { name: "ADX 14", value: indicators?.adx14 },
   ];
 
-  const latestStructure = smc?.structure.slice(-5).reverse() ?? [];
+  const latestClosedCandleTime = market?.candles?.filter(
+    candle => candle.time + TIMEFRAME_SECONDS[analyzedTimeframe ?? timeframe] <= Math.floor(Date.now() / 1000)
+  ).at(-1)?.time;
+  const latestStructure = smc?.structure
+    .filter(event => latestClosedCandleTime !== undefined &&
+      event.time <= latestClosedCandleTime &&
+      latestClosedCandleTime - event.time <= TIMEFRAME_SECONDS[analyzedTimeframe ?? timeframe] * 6)
+    .slice(-5).reverse() ?? [];
+  const historicalStructureCount = Math.max(0, (smc?.structure.length ?? 0) - latestStructure.length);
   const latestGaps = smc?.fairValueGaps.slice(-5).reverse() ?? [];
   const latestSweeps = smc?.liquiditySweeps.slice(-5).reverse() ?? [];
   const latestBlocks = smc?.orderBlocks.slice(-5).reverse() ?? [];
@@ -692,10 +706,13 @@ export default function LiveAnalysis({
             </div>
 
             <div style={{ marginTop: 18 }}>
-              <h4>Recent Structure Events</h4>
+              <h4>Recent Structure Events · Last 6 Completed Candles</h4>
               <div style={panel}>
                 {latestStructure.length === 0 ? (
-                  <p style={muted}>No structure breaks detected.</p>
+                  <p style={muted}>
+                    No recent structure breaks detected.
+                    {historicalStructureCount > 0 ? ` ${historicalStructureCount} older events are historical context only.` : ""}
+                  </p>
                 ) : (
                   latestStructure.map((event, index) => (
                     <div

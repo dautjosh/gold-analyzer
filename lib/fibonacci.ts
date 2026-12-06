@@ -103,7 +103,8 @@ function unavailable(message = "Insufficient confirmed swing data for Fibonacci 
 export function analyzeFibonacci(input: Candle[]): FibonacciAnalysis {
   if (!Array.isArray(input) || input.length < 40) return unavailable();
 
-  const candles = [...input].filter(validCandle).sort((a, b) => a.time - b.time);
+  if (input.some(candle => !validCandle(candle))) return unavailable("Invalid OHLC candle data; Fibonacci analysis was stopped.");
+  const candles = [...input];
   if (candles.length < 40) return unavailable();
 
   for (let i = 1; i < candles.length; i++) {
@@ -117,26 +118,36 @@ export function analyzeFibonacci(input: Candle[]): FibonacciAnalysis {
   const recentPivots = pivots.filter(pivot => pivot.index >= minimumIndex);
   if (recentPivots.length < 2) return unavailable();
 
-  // Select the latest chronological pair of opposite pivot types.
+  // Walk backward and select the most recent *qualifying* alternating impulse.
+  // A tiny final zig-zag must not hide a meaningful confirmed swing immediately
+  // before it. ATR is measured at the impulse endpoint to avoid look-ahead.
   let pair: [Pivot, Pivot] | null = null;
+  let selectedATR: number | null = null;
   for (let i = recentPivots.length - 1; i > 0; i--) {
     const older = recentPivots[i - 1];
     const newer = recentPivots[i];
-    if (older.kind !== newer.kind) {
+    if (older.kind === newer.kind) continue;
+
+    const candidateRange = Math.abs(newer.price - older.price);
+    const candidateATR = averageTrueRange(candles, newer.index);
+    if (candidateATR !== null && candidateRange >= candidateATR * MIN_IMPULSE_ATR) {
       pair = [older, newer];
+      selectedATR = candidateATR;
       break;
     }
   }
-  if (!pair) return unavailable("No recent alternating swing pair was confirmed.");
+  if (!pair) {
+    return unavailable("No recent alternating swing pair is large enough relative to ATR. A smaller final fluctuation is not treated as a valid impulse.");
+  }
 
   const [start, end] = pair;
   const low = Math.min(start.price, end.price);
   const high = Math.max(start.price, end.price);
   const range = high - low;
-  const atr = averageTrueRange(candles, end.index);
+  const atr = selectedATR;
 
-  if (!Number.isFinite(range) || range <= 0 || atr === null || range < atr * MIN_IMPULSE_ATR) {
-    return unavailable("The latest swing is too small relative to volatility to qualify as a meaningful Fibonacci impulse.");
+  if (!Number.isFinite(range) || range <= 0 || atr === null) {
+    return unavailable("The confirmed swing pair failed volatility validation.");
   }
 
   const direction = end.kind === "HIGH" ? "BULLISH" : "BEARISH";
