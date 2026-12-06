@@ -48,6 +48,14 @@ test("indicators fail closed instead of silently dropping malformed candles", ()
   assert.equal(result.ema200, null);
 });
 
+test("indicators reject out-of-order timestamps instead of sorting them", () => {
+  const candles = makeCandles();
+  [candles[100], candles[101]] = [candles[101], candles[100]];
+  const result = calculateIndicators(candles);
+  assert.equal(result.status, "INSUFFICIENT_DATA");
+  assert.equal(result.ema200, null);
+});
+
 test("indicators reject duplicate timestamps", () => {
   const candles = makeCandles();
   candles[100] = { ...candles[100], time: candles[99].time };
