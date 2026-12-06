@@ -156,11 +156,9 @@ export function analyzeConfluence(input: {
   const sweepAge = latestSweep ? currentTime - latestSweep.time : Infinity;
   const recentSweep = !!latestSweep && sweepAge >= 0 && sweepAge <= maxAge;
   let structure: EvidenceDirection = recentEvent ? latestEvent!.direction : "NEUTRAL";
-  if (recentSweep && latestSweep!.direction !== structure && structure !== "NEUTRAL") {
+  if (recentSweep && structure !== "NEUTRAL" && latestSweep!.direction !== structure) {
     warnings.push("Recent liquidity sweep conflicts with the latest structure event.");
     structure = "NEUTRAL";
-  } else if (recentSweep && structure === "NEUTRAL") {
-    structure = latestSweep!.direction;
   }
   categories.push({ name: "Smart Money", direction: structure,
     detail: recentEvent ? `Recent ${latestEvent!.type} structure event.` :
