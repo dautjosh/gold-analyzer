@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import GoldChart from "./components/GoldChart";
 import LiveAnalysis from "./components/LiveAnalysis";
@@ -18,13 +19,13 @@ export default function Home() {
   return (
     <div className="dashboard-shell">
       <header className="topbar">
-        <a className="brand" href="/" aria-label="Gold AI Analyzer home">
+        <Link className="brand" href="/" aria-label="Gold AI Analyzer home">
           <span className="brand-mark">G</span>
           <span className="brand-copy">
             <strong>GOLD<span> AI</span></strong>
             <small>ANALYZER</small>
           </span>
-        </a>
+        </Link>
 
         <div className="topbar-right">
           <span className="instrument-chip"><span className="live-dot" /> XAU/USD</span>
