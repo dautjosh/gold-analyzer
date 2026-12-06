@@ -5,7 +5,8 @@ import { calculateIndicators, type Candle } from "../../lib/indicators";
 import { analyzeSMC } from "../../lib/smc";
 import { analyzeMarket } from "../../lib/market-intelligence";
 import { analyzeFibonacci } from "../../lib/fibonacci";
-import { analyzeConfluence } from "../../lib/confluence";\nimport { hasFreshCompletedCandle } from "../../lib/market-data";
+import { analyzeConfluence } from "../../lib/confluence";
+import { hasFreshCompletedCandle } from "../../lib/market-data";
 import {
   analyzeMultiTimeframe,
   type MultiTimeframeAnalysis,
