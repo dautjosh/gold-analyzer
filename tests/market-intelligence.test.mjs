@@ -40,7 +40,7 @@ test("market intelligence mirrors the single confluence decision", () => {
   assert.equal(result.strength, confluence.strength);
   assert.equal(result.bullishEvidence.length, 3);
   assert.equal(result.bearishEvidence.length, 0);
-  assert.deepEqual(result.warnings, confluence.warnings);
+  assert.equal(result.warnings.join("|"), confluence.warnings.join("|"));
   assert.equal(result.explanation, confluence.explanation);
 });
 
