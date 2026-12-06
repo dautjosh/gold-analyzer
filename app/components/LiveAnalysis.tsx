@@ -2,7 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Timeframe } from "../page";
+import type { Instrument, Timeframe } from "../page";
 
 import {
   calculateIndicators,
@@ -69,11 +69,13 @@ const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
 };
 
 type LiveAnalysisProps = {
+  instrument: Instrument;
   timeframe: Timeframe;
   multiTimeframe: MultiTimeframeAnalysis | null;
 };
 
 export default function LiveAnalysis({
+  instrument,
   timeframe,
   multiTimeframe,
 }: LiveAnalysisProps) {
@@ -107,7 +109,7 @@ export default function LiveAnalysis({
   useEffect(() => {
     // A changed timeframe or a new/expired research scan invalidates any prior plan.
     setTradePlan(null);
-  }, [multiTimeframe, timeframe]);
+  }, [multiTimeframe, timeframe, instrument]);
 
   async function loadAnalysis() {
     if (loading) return;
@@ -119,7 +121,7 @@ export default function LiveAnalysis({
       const requestedTimeframe = timeframe;
 
       const response = await fetch(
-        `/api/market/candles?timeframe=${requestedTimeframe}`,
+        `/api/market/candles?timeframe=${requestedTimeframe}&instrument=${encodeURIComponent(instrument)}`,
         { cache: "no-store" }
       );
 
@@ -133,6 +135,10 @@ export default function LiveAnalysis({
         throw new Error(
           data.error || data.message || "Market data unavailable."
         );
+      }
+
+      if (data.symbol !== instrument) {
+        throw new Error(`Instrument mismatch. Requested ${instrument}, received ${data.symbol || "unknown"}.`);
       }
 
       if (data.timeframe !== requestedTimeframe) {
@@ -314,10 +320,10 @@ export default function LiveAnalysis({
       >
         <div>
           <h2 style={{ fontSize: 22, margin: 0 }}>
-            Gold Market Analysis
+            {instrument === "XAU/USD" ? "Gold Market Analysis" : "Bitcoin Market Analysis"}
           </h2>
           <p style={{ ...muted, marginTop: 7 }}>
-            XAU/USD · Technical, Smart Money and Market Intelligence
+            {instrument} · Technical, Smart Money and Market Intelligence
           </p>
         </div>
 
@@ -408,7 +414,7 @@ export default function LiveAnalysis({
             </div>
             <div style={panel}>
               <p style={muted}>INSTRUMENT</p>
-              <strong>{market.symbol || "XAU/USD"}</strong>
+              <strong>{market.symbol || instrument}</strong>
             </div>
             <div style={panel}>
               <p style={muted}>CANDLES</p>
