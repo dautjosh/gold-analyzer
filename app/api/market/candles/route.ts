@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const API_URL = "https://api.twelvedata.com/time_series";
-const SYMBOL = "XAU/USD";
+const SYMBOLS = ["XAU/USD", "BTC/USD"] as const;
+type Instrument = (typeof SYMBOLS)[number];
 const MAX_OUTPUT_SIZE = 500;
 
 const INTERVALS = {
@@ -86,6 +87,12 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const requestedInstrument = request.nextUrl.searchParams.get("instrument") || "XAU/USD";
+    if (!SYMBOLS.includes(requestedInstrument as Instrument)) {
+      return errorResponse("Unsupported instrument. Use XAU/USD or BTC/USD.", 400);
+    }
+    const symbol = requestedInstrument as Instrument;
+
     const requestedTimeframe =
       request.nextUrl.searchParams.get("timeframe") || "M15";
 
@@ -106,7 +113,7 @@ export async function GET(request: NextRequest) {
 
     const url = new URL(API_URL);
 
-    url.searchParams.set("symbol", SYMBOL);
+    url.searchParams.set("symbol", symbol);
     url.searchParams.set("interval", interval.api);
     url.searchParams.set("outputsize", String(MAX_OUTPUT_SIZE));
     url.searchParams.set("timezone", "UTC");
@@ -148,7 +155,7 @@ export async function GET(request: NextRequest) {
 
       if (providerCode === 403) {
         return errorResponse(
-          "Twelve Data denied access to XAU/USD (403). Check whether your subscription permits this instrument and interval.",
+          "Twelve Data denied access to the requested instrument (403). Check whether your subscription permits this instrument and interval.",
           502
         );
       }
@@ -182,7 +189,7 @@ export async function GET(request: NextRequest) {
 
     if (
       data.meta?.symbol &&
-      data.meta.symbol.toUpperCase() !== SYMBOL
+      data.meta.symbol.toUpperCase() !== symbol
     ) {
       return errorResponse(
         "The provider returned an unexpected instrument.",
@@ -265,7 +272,7 @@ export async function GET(request: NextRequest) {
       {
         success: true,
         provider: "Twelve Data",
-        symbol: SYMBOL,
+        symbol,
         timeframe,
         interval: interval.api,
         currency: "USD",
