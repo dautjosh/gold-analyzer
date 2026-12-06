@@ -5,11 +5,13 @@ import { useState } from "react";
 import GoldChart from "./components/GoldChart";
 import LiveAnalysis from "./components/LiveAnalysis";
 import MultiTimeframeResearch from "./components/MultiTimeframeResearch";
+import type { MultiTimeframeAnalysis } from "../lib/multi-timeframe";
 
 export type Timeframe = "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
 
 export default function Home() {
   const [timeframe, setTimeframe] = useState<Timeframe>("M5");
+  const [multiTimeframe, setMultiTimeframe] = useState<MultiTimeframeAnalysis | null>(null);
 
   return (
     <main className="dashboard">
@@ -34,7 +36,7 @@ export default function Home() {
             {(["M5", "M15", "M30", "H1", "H4", "D1"] as Timeframe[]).map((tf) => (
               <button
                 key={tf}
-                onClick={() => setTimeframe(tf)}
+                onClick={() => { setTimeframe(tf); setMultiTimeframe(null); }}
                 className={timeframe === tf ? "active" : ""}
               >
                 {tf}
@@ -46,9 +48,9 @@ export default function Home() {
 
         <GoldChart timeframe={timeframe} />
 
-        <LiveAnalysis timeframe={timeframe} />
+        <LiveAnalysis timeframe={timeframe} multiTimeframe={multiTimeframe} />
 
-        <MultiTimeframeResearch />
+        <MultiTimeframeResearch onAnalysis={setMultiTimeframe} />
 
         <footer className="footer">
           GOLD AI ANALYZER · XAU/USD MARKET INTELLIGENCE
