@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import type { Instrument } from "../page";
 import { calculateIndicators, type Candle } from "../../lib/indicators";
 import { analyzeSMC } from "../../lib/smc";
 import { analyzeMarket } from "../../lib/market-intelligence";
@@ -16,6 +17,7 @@ import {
 
 type MarketResponse = {
   success: boolean;
+  symbol?: string;
   timeframe?: string;
   dataStatus?: string;
   candles?: Candle[];
@@ -43,12 +45,15 @@ function directionColor(direction: string) {
     direction === "BEARISH" ? "#fb7185" : "#fbbf24";
 }
 
-async function researchTimeframe(timeframe: ResearchTimeframe): Promise<TimeframeResearch> {
-  const response = await fetch(`/api/market/candles?timeframe=${timeframe}`, { cache: "no-store" });
+async function researchTimeframe(timeframe: ResearchTimeframe, instrument: Instrument): Promise<TimeframeResearch> {
+  const response = await fetch(`/api/market/candles?timeframe=${timeframe}&instrument=${encodeURIComponent(instrument)}`, { cache: "no-store" });
   const data = await response.json() as MarketResponse;
 
   if (!response.ok || !data.success || !Array.isArray(data.candles)) {
     throw new Error(data.error || data.message || `${timeframe}: market data unavailable.`);
+  }
+  if (data.symbol !== instrument) {
+    throw new Error(`${timeframe}: requested ${instrument}, provider returned ${data.symbol || "unknown"}.`);
   }
   if (data.timeframe !== timeframe) {
     throw new Error(`${timeframe}: provider returned a different timeframe.`);
@@ -89,10 +94,11 @@ async function researchTimeframe(timeframe: ResearchTimeframe): Promise<Timefram
 }
 
 type MultiTimeframeResearchProps = {
+  instrument: Instrument;
   onAnalysis: (analysis: MultiTimeframeAnalysis | null) => void;
 };
 
-export default function MultiTimeframeResearch({ onAnalysis }: MultiTimeframeResearchProps) {
+export default function MultiTimeframeResearch({ instrument, onAnalysis }: MultiTimeframeResearchProps) {
   const [analysis, setAnalysis] = useState<MultiTimeframeAnalysis | null>(null);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState("");
@@ -116,7 +122,7 @@ export default function MultiTimeframeResearch({ onAnalysis }: MultiTimeframeRes
         for (const timeframe of TIMEFRAMES) {
           setProgress(`Researching ${timeframe} (${results.length + failures.length + 1}/6)...`);
           try {
-            results.push(await researchTimeframe(timeframe));
+            results.push(await researchTimeframe(timeframe, instrument));
           } catch (err) {
             const message = err instanceof Error ? err.message : `${timeframe}: unavailable.`;
             failures.push(message);
@@ -153,7 +159,7 @@ export default function MultiTimeframeResearch({ onAnalysis }: MultiTimeframeRes
     <section style={{ marginTop: 22, padding: 16, color: "#f3f4f6", background: "#0b1019", border: "1px solid #273247", borderRadius: 16, fontFamily: "Arial, sans-serif" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 19 }}>Autonomous Multi-Timeframe Research</h2>
+          <h2 style={{ margin: 0, fontSize: 19 }}>{instrument} · Multi-Timeframe Research</h2>
           <p style={muted}>D1/H4/H1 context · M30/M15 setup · M5 trigger</p>
         </div>
         <button onClick={() => void runResearch()} disabled={loading} style={{ padding: "10px 14px", border: 0, borderRadius: 8, background: "#e6b84c", color: "#171717", fontWeight: 700, opacity: loading ? 0.6 : 1 }}>
@@ -161,7 +167,7 @@ export default function MultiTimeframeResearch({ onAnalysis }: MultiTimeframeRes
         </button>
       </div>
 
-      <p style={muted}>Manual scan only. A fresh scan can use up to six Twelve Data requests. Successful results are reused in this view for 60 seconds. No orders are placed.</p>
+      <p style={muted}>Manual scan only. A fresh {instrument} scan can use up to six Twelve Data requests. Successful results are reused in this view for 60 seconds. No orders are placed.</p>
 
       {loading && <div style={panel}><strong style={{ color: "#e6b84c" }}>{progress}</strong></div>}
       {error && <p style={{ ...muted, color: "#fbbf24" }}>{error}</p>}
