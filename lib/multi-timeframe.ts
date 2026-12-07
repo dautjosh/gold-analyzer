@@ -24,6 +24,7 @@ export type MultiTimeframeAnalysis = {
     role: "MACRO" | "SETUP" | "TRIGGER";
     direction: Direction;
     confirmed: boolean;
+    reason: string;
   }>;
   warnings: string[];
   explanation: string;
@@ -76,6 +77,13 @@ export function analyzeMultiTimeframe(
       role: ROLE[timeframe],
       direction,
       confirmed: direction !== "NEUTRAL",
+      reason: !research
+        ? "No timeframe data returned."
+        : research.intelligence.status !== "READY" || research.confluence.status !== "READY"
+          ? "Indicator or confluence calculation is unavailable."
+          : direction !== "NEUTRAL"
+            ? "Market intelligence and confluence agree."
+            : `Not aligned: ${research.confluence.categories.filter(category => category.direction === "NEUTRAL").map(category => category.name).join(", ") || "independent engines disagree"} neutral; ${research.confluence.confirmedCategories}/5 categories confirmed. ${research.confluence.explanation}`,
     };
   });
 
