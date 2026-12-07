@@ -69,6 +69,10 @@ async function researchTimeframe(timeframe: ResearchTimeframe, instrument: Instr
     candle => candle.time + SECONDS[timeframe] <= now
   );
 
+  if (!hasFreshCompletedCandle(data.candles, SECONDS[timeframe], now)) {
+    throw new Error(`${timeframe}: latest completed candle is too old for current research.`);
+  }
+
   if (candles.length < 200) {
     throw new Error(`${timeframe}: fewer than 200 completed candles are available.`);
   }
