@@ -8,7 +8,7 @@ import { analyzeFibonacci } from "../../lib/fibonacci";
 import { analyzeConfluence } from "../../lib/confluence";
 import type { MultiTimeframeAnalysis } from "../../lib/multi-timeframe";
 
-type Props = { instrument: Instrument; timeframe: Timeframe; multiTimeframe: MultiTimeframeAnalysis | null };
+type CandleInput = { time: number; open: number; high: number; low: number; close: number };\ntype Props = { instrument: Instrument; timeframe: Timeframe; multiTimeframe: MultiTimeframeAnalysis | null };
 type Result = {
   decision: "BUY" | "SELL" | "WAIT";
   confidence: number;
@@ -36,7 +36,7 @@ export default function AIResearchBrain({ instrument, timeframe, multiTimeframe 
       }
       const seconds: Record<Timeframe, number> = { M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
       const now = Math.floor(Date.now() / 1000);
-      const closed = market.candles.filter((c: any) => c.time + seconds[timeframe] <= now);
+      const closed = market.candles.filter((c: CandleInput) => c.time + seconds[timeframe] <= now);
       if (closed.length < 200) throw new Error("At least 200 completed candles are required for AI research.");
       const indicators = calculateIndicators(closed);
       const smc = analyzeSMC(closed, seconds[timeframe] * 6);
