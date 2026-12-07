@@ -152,8 +152,52 @@ export async function POST(request: NextRequest) {
 
     if (!upstream.ok) {
       const detail = await upstream.text();
-      console.error("OpenAI research request failed:", upstream.status, detail.slice(0, 500));
-      return NextResponse.json({ error: upstream.status === 429 ? "AI usage limit reached. Check API billing and limits." : "AI research service is temporarily unavailable." }, { status: 502 });
+      let upstreamCode = "";
+      let upstreamType = "";
+      try {
+        const parsed = JSON.parse(detail) as { error?: { code?: string; type?: string } };
+        upstreamCode = parsed.error?.code ?? "";
+        upstreamType = parsed.error?.type ?? "";
+      } catch {
+        // Do not expose raw upstream response details to the browser.
+      }
+      console.error("OpenAI research request failed:", upstream.status, upstreamCode || upstreamType || "unclassified");
+
+      if (upstreamCode === "insufficient_quota" ||
+          upstreamCode === "billing_hard_limit_reached" ||
+          upstreamType === "insufficient_quota") {
+        return NextResponse.json({
+          success: false,
+          code: "INSUFFICIENT_API_CREDITS",
+          error: "OpenAI API credits are exhausted. Add API credits in the OpenAI Platform billing page, then retry. No change to your app settings is required."
+        }, { status: 402 });
+      }
+      if (upstream.status === 429 || upstreamCode === "rate_limit_exceeded") {
+        return NextResponse.json({
+          success: false,
+          code: "OPENAI_RATE_LIMIT",
+          error: "OpenAI is temporarily rate-limiting requests. Wait a minute and try again."
+        }, { status: 429 });
+      }
+      if (upstream.status === 401) {
+        return NextResponse.json({
+          success: false,
+          code: "OPENAI_AUTH_ERROR",
+          error: "OpenAI rejected the server API key. Check the OPENAI_API_KEY environment variable in Vercel."
+        }, { status: 503 });
+      }
+      if (upstream.status === 403 || upstream.status === 404) {
+        return NextResponse.json({
+          success: false,
+          code: "OPENAI_MODEL_ACCESS",
+          error: "The configured OpenAI model is unavailable to this API project. Check OPENAI_MODEL and project model access."
+        }, { status: 503 });
+      }
+      return NextResponse.json({
+        success: false,
+        code: "OPENAI_UNAVAILABLE",
+        error: "OpenAI research is temporarily unavailable. Please retry later."
+      }, { status: 502 });
     }
 
     const result = await upstream.json() as OpenAIResponse & { status?: string; incomplete_details?: unknown };
