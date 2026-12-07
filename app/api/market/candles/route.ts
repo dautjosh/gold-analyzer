@@ -265,8 +265,10 @@ export async function GET(request: NextRequest) {
       Math.floor(retrievedAt.getTime() / 1000) - latest.time
     );
 
-    const isFresh =
-      ageSeconds <= interval.seconds * 3;
+    // Daily candles may legitimately pause over weekends and market holidays.
+    // Keep intraday freshness strict; permit up to four daily intervals for D1.
+    const freshnessIntervals = timeframe === "D1" ? 4 : 3;
+    const isFresh = ageSeconds <= interval.seconds * freshnessIntervals;
 
     return NextResponse.json(
       {
