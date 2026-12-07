@@ -83,7 +83,7 @@ export function analyzeMultiTimeframe(
           ? "Indicator or confluence calculation is unavailable."
           : direction !== "NEUTRAL"
             ? "Market intelligence and confluence agree."
-            : `Not aligned: ${research.confluence.categories.filter(category => category.direction === "NEUTRAL").map(category => category.name).join(", ") || "independent engines disagree"} neutral; ${research.confluence.confirmedCategories}/5 categories confirmed. ${research.confluence.explanation}`,
+            : `Not aligned: ${(research.confluence.categories ?? []).filter(category => category.direction === "NEUTRAL").map(category => category.name).join(", ") || "independent engines disagree"} neutral; ${research.confluence.confirmedCategories}/5 categories confirmed. ${research.confluence.explanation}`,
     };
   });
 
