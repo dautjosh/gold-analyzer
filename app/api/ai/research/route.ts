@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const requestHistory = new Map<string, number[]>();
+type CandleInput = { time: number; open: number; high: number; low: number; close: number };\ntype OpenAIResponse = { output_text?: string; output?: Array<{ content?: Array<{ type: string; text?: string }> }> };\ntype ResearchResult = { decision: "BUY" | "SELL" | "WAIT"; confidence: number; entryLow: number; entryHigh: number; stopLoss: number; takeProfit1: number; takeProfit2: number; takeProfit3: number; rationale: string; confirmations: string[]; risks: string[] };\nconst requestHistory = new Map<string, number[]>();
 
 const schema = {
   type: "object",
@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid or incomplete market research payload." }, { status: 400 });
     }
 
-    const validCandles = candles.every((c: any) =>
+    const validCandles = candles.every((c: CandleInput) =>
       finite(c.time) && finite(c.open) && finite(c.high) && finite(c.low) && finite(c.close) &&
       c.open > 0 && c.low > 0 && c.high >= c.low && c.high >= Math.max(c.open, c.close) &&
       c.low <= Math.min(c.open, c.close)
@@ -95,12 +95,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: upstream.status === 429 ? "AI usage limit reached. Check API billing and limits." : "AI research service is temporarily unavailable." }, { status: 502 });
     }
 
-    const result = await upstream.json();
+    const result = await upstream.json() as OpenAIResponse;
     const outputText = result.output_text ||
-      result.output?.flatMap((item: any) => item.content ?? []).find((item: any) => item.type === "output_text")?.text;
+      result.output?.flatMap((item) => item.content ?? []).find((item) => item.type === "output_text")?.text;
     if (!outputText) return NextResponse.json({ error: "AI returned no usable research result." }, { status: 502 });
 
-    const analysis = JSON.parse(outputText);
+    const analysis = JSON.parse(outputText) as ResearchResult;
     const numeric = [analysis.entryLow, analysis.entryHigh, analysis.stopLoss, analysis.takeProfit1, analysis.takeProfit2, analysis.takeProfit3];
     if (!Number.isInteger(analysis.confidence) || analysis.confidence < 0 || analysis.confidence > 100 ||
         !numeric.every(finite) || !Array.isArray(analysis.confirmations) || !Array.isArray(analysis.risks)) {
