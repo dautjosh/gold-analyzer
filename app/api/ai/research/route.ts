@@ -31,10 +31,32 @@ function finite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+function allowRequest(ip: string, now: number): boolean {
+  const recent = (requestHistory.get(ip) ?? []).filter((time) => now - time < 60_000);
+  if (recent.length >= 3) {
+    requestHistory.set(ip, recent);
+    return false;
+  }
+  recent.push(now);
+  requestHistory.set(ip, recent);
+  return true;
+}
+
 export async function POST(request: NextRequest) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     return NextResponse.json({ error: "OPENAI_API_KEY is not configured on the server." }, { status: 503 });
+  }
+
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  const clientIp = forwardedFor?.split(",")[0]?.trim() || "unknown";
+  if (!allowRequest(clientIp, Date.now())) {
+    return NextResponse.json({ error: "AI research limit reached. Please wait one minute before trying again." }, { status: 429 });
+  }
+
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > 100_000) {
+    return NextResponse.json({ error: "Research payload is too large." }, { status: 413 });
   }
 
   try {
@@ -83,7 +105,7 @@ export async function POST(request: NextRequest) {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || "gpt-5-mini",
+        model: process.env.OPENAI_MODEL || "gpt-5.4-mini",
         instructions: "You are a cautious market research analyst. Produce evidence-based analysis, not trade execution. Never fabricate missing data. Return only the required structured result.",
         input: JSON.stringify(prompt),
         text: { format: { type: "json_schema", name: "market_research", strict: true, schema } },
@@ -98,7 +120,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: upstream.status === 429 ? "AI usage limit reached. Check API billing and limits." : "AI research service is temporarily unavailable." }, { status: 502 });
     }
 
-    const result = await upstream.json() as OpenAIResponse;
+    const result = await upstream.json() as OpenAIResponse & { status?: string; incomplete_details?: unknown };
+    if (result.status === "incomplete" || result.incomplete_details) {
+      return NextResponse.json({ error: "AI research was incomplete. Please run it again." }, { status: 502 });
+    }
     const outputText = result.output_text ||
       result.output?.flatMap((item) => item.content ?? []).find((item) => item.type === "output_text")?.text;
     if (!outputText) return NextResponse.json({ error: "AI returned no usable research result." }, { status: 502 });
@@ -131,7 +156,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ success: true, analysis, model: process.env.OPENAI_MODEL || "gpt-5-mini" });
+    return NextResponse.json({ success: true, analysis, model: process.env.OPENAI_MODEL || "gpt-5.4-mini" });
   } catch (error) {
     console.error("AI research error:", error);
     return NextResponse.json({ error: "Unable to complete AI market research. Please retry." }, { status: 500 });
