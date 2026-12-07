@@ -8,11 +8,13 @@ import MultiTimeframeResearch from "./components/MultiTimeframeResearch";
 import type { MultiTimeframeAnalysis } from "../lib/multi-timeframe";
 
 export type Timeframe = "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
+export type Instrument = "XAU/USD" | "BTC/USD";
 
 const TIMEFRAMES: Timeframe[] = ["M5", "M15", "M30", "H1", "H4", "D1"];
 
 export default function Home() {
   const [timeframe, setTimeframe] = useState<Timeframe>("M5");
+  const [instrument, setInstrument] = useState<Instrument>("XAU/USD");
   const [multiTimeframe, setMultiTimeframe] =
     useState<MultiTimeframeAnalysis | null>(null);
 
@@ -28,7 +30,7 @@ export default function Home() {
         </Link>
 
         <div className="topbar-right">
-          <span className="instrument-chip"><span className="live-dot" /> XAU/USD</span>
+          <span className="instrument-chip"><span className="live-dot" /> {instrument}</span>
           <span className="mode-chip">ANALYSIS ONLY</span>
         </div>
       </header>
@@ -36,16 +38,16 @@ export default function Home() {
       <div className="main-content">
         <section className="page-heading">
           <div>
-            <p className="eyebrow">MARKET INTELLIGENCE / PRECIOUS METALS</p>
-            <h1>Gold Market Overview</h1>
+            <p className="eyebrow">MARKET INTELLIGENCE / MULTI-ASSET</p>
+            <h1>{instrument === "XAU/USD" ? "Gold Market Overview" : "Bitcoin Market Overview"}</h1>
             <p className="heading-description">
               Live market data, technical research and multi-timeframe confluence in one workspace.
             </p>
           </div>
           <div className="market-context">
             <span className="context-label">INSTRUMENT</span>
-            <strong>XAU/USD</strong>
-            <span className="context-subtitle">Spot Gold · US Dollar</span>
+            <strong>{instrument}</strong>
+            <span className="context-subtitle">{instrument === "XAU/USD" ? "Spot Gold · US Dollar" : "Bitcoin · US Dollar"}</span>
           </div>
         </section>
 
@@ -57,6 +59,12 @@ export default function Home() {
             </div>
             <span className="shared-setting">Shared across chart and analysis</span>
           </div>
+          <div className="timeframe-buttons" role="group" aria-label="Select instrument" style={{ marginBottom: 12 }}>
+            {(["XAU/USD", "BTC/USD"] as const).map((item) => (
+              <button key={item} type="button" onClick={() => { setInstrument(item); setMultiTimeframe(null); }} className={instrument === item ? "active" : ""} aria-pressed={instrument === item}>{item}</button>
+            ))}
+          </div>
+          <p className="setting-note">Instrument selection applies to the chart, analysis and six-timeframe research. Indicator settings remain the same.</p>
           <div className="timeframe-buttons" role="group" aria-label="Select market timeframe">
             {TIMEFRAMES.map((tf) => (
               <button
@@ -80,22 +88,22 @@ export default function Home() {
 
         <div className="dashboard-section">
           <div className="section-kicker"><span>01</span> MARKET CHART</div>
-          <GoldChart timeframe={timeframe} />
+          <GoldChart timeframe={timeframe} instrument={instrument} />
         </div>
 
         <div className="dashboard-section">
           <div className="section-kicker"><span>02</span> TECHNICAL & SMART MONEY ANALYSIS</div>
-          <LiveAnalysis timeframe={timeframe} multiTimeframe={multiTimeframe} />
+          <LiveAnalysis timeframe={timeframe} instrument={instrument} multiTimeframe={multiTimeframe} />
         </div>
 
         <div className="dashboard-section">
           <div className="section-kicker"><span>03</span> MULTI-TIMEFRAME RESEARCH</div>
-          <MultiTimeframeResearch onAnalysis={setMultiTimeframe} />
+          <MultiTimeframeResearch key={instrument} instrument={instrument} onAnalysis={setMultiTimeframe} />
         </div>
 
         <footer className="footer">
           <strong>GOLD AI ANALYZER</strong>
-          <span>XAU/USD MARKET INTELLIGENCE</span>
+          <span>{instrument} MARKET INTELLIGENCE</span>
           <p>Analysis only · No automated trade execution · Market data supplied by Twelve Data</p>
         </footer>
       </div>
