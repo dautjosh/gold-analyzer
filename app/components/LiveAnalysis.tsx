@@ -187,6 +187,10 @@ export default function LiveAnalysis({
       );
       const latestCandle = closedCandles.at(-1);
 
+      if (!hasFreshCompletedCandle(orderedCandles, TIMEFRAME_SECONDS[requestedTimeframe], nowSeconds)) {
+        throw new Error("The latest completed candle is too old for current analysis. Wait for fresh market data and retry.");
+      }
+
       if (!latestCandle || closedCandles.length < 200) {
         throw new Error(
           "Not enough completed candles are available for reliable analysis. Please retry after the current candle closes."
