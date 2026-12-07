@@ -31,6 +31,14 @@ function finite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+const TIMEFRAME_SECONDS: Record<string, number> = {
+  M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400,
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function allowRequest(ip: string, now: number): boolean {
   const recent = (requestHistory.get(ip) ?? []).filter((time) => now - time < 60_000);
   if (recent.length >= 3) {
@@ -54,13 +62,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "AI research limit reached. Please wait one minute before trying again." }, { status: 429 });
   }
 
-  const contentLength = Number(request.headers.get("content-length") || 0);
-  if (contentLength > 100_000) {
-    return NextResponse.json({ error: "Research payload is too large." }, { status: 413 });
-  }
-
   try {
-    const body = await request.json();
+    // Check the actual body bytes; content-length may be absent or untrustworthy.
+    const rawBody = await request.text();
+    if (new TextEncoder().encode(rawBody).byteLength > 100_000) {
+      return NextResponse.json({ error: "Research payload is too large." }, { status: 413 });
+    }
+    const body = JSON.parse(rawBody);
     const { instrument, timeframe, candles, indicators, smc, fibonacci, confluence, multiTimeframe } = body ?? {};
 
     if (!["XAU/USD", "BTC/USD"].includes(instrument) ||
@@ -70,23 +78,51 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid or incomplete market research payload." }, { status: 400 });
     }
 
-    const validCandles = candles.every((c: CandleInput) =>
+    const validCandles = candles.every((c: CandleInput, index: number) =>
       finite(c.time) && finite(c.open) && finite(c.high) && finite(c.low) && finite(c.close) &&
-      c.open > 0 && c.low > 0 && c.high >= c.low && c.high >= Math.max(c.open, c.close) &&
-      c.low <= Math.min(c.open, c.close)
+      c.time > 0 && c.open > 0 && c.low > 0 && c.high >= c.low &&
+      c.high >= Math.max(c.open, c.close) && c.low <= Math.min(c.open, c.close) &&
+      (index === 0 || c.time > candles[index - 1].time)
     );
-    if (!validCandles) return NextResponse.json({ error: "Invalid candle data supplied." }, { status: 400 });
+    if (!validCandles) return NextResponse.json({ error: "Invalid or unordered candle data supplied." }, { status: 400 });
 
     const latest = candles[candles.length - 1];
     const atr = indicators.atr14;
-    if (!finite(latest.close) || !finite(atr) || atr <= 0) {
-      return NextResponse.json({ error: "Latest price or ATR is unavailable." }, { status: 400 });
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    if (latest.time + TIMEFRAME_SECONDS[timeframe] > nowSeconds) {
+      return NextResponse.json({ error: "The latest candle is not yet complete. Refresh market data and retry." }, { status: 400 });
     }
+    const requiredIndicators = [
+      indicators.ema20, indicators.ema50, indicators.ema200, indicators.rsi14,
+      indicators.macd, indicators.macdSignal, indicators.macdHistogram, indicators.atr14, indicators.adx14,
+    ];
+    if (requiredIndicators.some((value: unknown) => !finite(value)) ||
+        indicators.rsi14 < 0 || indicators.rsi14 > 100 || !finite(atr) || atr <= 0 ||
+        !isRecord(smc) || !isRecord(fibonacci) || !isRecord(confluence)) {
+      return NextResponse.json({ error: "Required market indicators or analysis structures are unavailable." }, { status: 400 });
+    }
+
+    // Never let an old or partial scan masquerade as current multi-timeframe confirmation.
+    const mtfRows = isRecord(multiTimeframe) && Array.isArray(multiTimeframe.rows)
+      ? multiTimeframe.rows : [];
+    const mtfTimeframes = mtfRows.map((row: unknown) =>
+      isRecord(row) ? row.timeframe : null
+    );
+    const usableMultiTimeframe = isRecord(multiTimeframe) &&
+      multiTimeframe.status === "READY" &&
+      finite(multiTimeframe.generatedAt) &&
+      nowSeconds * 1000 - multiTimeframe.generatedAt <= 120_000 &&
+      multiTimeframe.generatedAt <= Date.now() + 5_000 &&
+      mtfRows.length === 6 &&
+      new Set(mtfTimeframes).size === 6 &&
+      ["D1", "H4", "H1", "M30", "M15", "M5"].every((tf) => mtfTimeframes.includes(tf))
+      ? multiTimeframe : null;
 
     const prompt = {
       instrument, timeframe, currentPrice: latest.close, atr,
       candles: candles.slice(-80),
-      indicators, smartMoney: smc, fibonacci, confluence, multiTimeframe,
+      indicators, smartMoney: smc, fibonacci, confluence,
+      multiTimeframe: usableMultiTimeframe,
       constraints: [
         "Use only the supplied completed-candle market evidence. Never invent external prices or news.",
         "Interpret all indicators together; RSI and MACD are correlated momentum evidence, not independent votes.",
@@ -130,24 +166,36 @@ export async function POST(request: NextRequest) {
 
     const analysis = JSON.parse(outputText) as ResearchResult;
     const numeric = [analysis.entryLow, analysis.entryHigh, analysis.stopLoss, analysis.takeProfit1, analysis.takeProfit2, analysis.takeProfit3];
-    if (!Number.isInteger(analysis.confidence) || analysis.confidence < 0 || analysis.confidence > 100 ||
-        !numeric.every(finite) || !Array.isArray(analysis.confirmations) || !Array.isArray(analysis.risks)) {
+    if (!["BUY", "SELL", "WAIT"].includes(analysis.decision) ||
+        !Number.isInteger(analysis.confidence) || analysis.confidence < 0 || analysis.confidence > 100 ||
+        !numeric.every((value) => finite(value) && Math.abs(value) < 1e12) ||
+        typeof analysis.rationale !== "string" || analysis.rationale.length > 1200 ||
+        !Array.isArray(analysis.confirmations) || analysis.confirmations.length > 8 ||
+        !analysis.confirmations.every((item) => typeof item === "string" && item.length <= 240) ||
+        !Array.isArray(analysis.risks) || analysis.risks.length > 8 ||
+        !analysis.risks.every((item) => typeof item === "string" && item.length <= 240)) {
       return NextResponse.json({ error: "AI result failed output validation." }, { status: 502 });
     }
 
-    if (analysis.decision !== "WAIT") {
+    if (analysis.decision === "WAIT") {
+      analysis.entryLow = analysis.entryHigh = analysis.stopLoss = 0;
+      analysis.takeProfit1 = analysis.takeProfit2 = analysis.takeProfit3 = 0;
+    } else {
       const long = analysis.decision === "BUY";
       const entry = (analysis.entryLow + analysis.entryHigh) / 2;
       const risk = long ? entry - analysis.stopLoss : analysis.stopLoss - entry;
       const reward = long ? analysis.takeProfit1 - entry : entry - analysis.takeProfit1;
       const withinRange = analysis.entryLow > 0 && analysis.entryHigh >= analysis.entryLow &&
         Math.abs(entry - latest.close) <= atr * 2.5;
+      const correctSideOfMarket = long
+        ? entry <= latest.close + atr * 0.25
+        : entry >= latest.close - atr * 0.25;
       const directional = long
         ? analysis.stopLoss < analysis.entryLow && analysis.takeProfit1 > entry &&
           analysis.takeProfit2 > analysis.takeProfit1 && analysis.takeProfit3 > analysis.takeProfit2
         : analysis.stopLoss > analysis.entryHigh && analysis.takeProfit1 < entry &&
           analysis.takeProfit2 < analysis.takeProfit1 && analysis.takeProfit3 < analysis.takeProfit2;
-      if (!withinRange || !directional || risk <= 0 || reward / risk < 1.5) {
+      if (!withinRange || !correctSideOfMarket || !directional || risk <= 0 || reward / risk < 1.5) {
         analysis.decision = "WAIT";
         analysis.entryLow = analysis.entryHigh = analysis.stopLoss = 0;
         analysis.takeProfit1 = analysis.takeProfit2 = analysis.takeProfit3 = 0;
