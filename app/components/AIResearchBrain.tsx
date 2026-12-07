@@ -8,7 +8,8 @@ import { analyzeFibonacci } from "../../lib/fibonacci";
 import { analyzeConfluence } from "../../lib/confluence";
 import type { MultiTimeframeAnalysis } from "../../lib/multi-timeframe";
 
-type CandleInput = { time: number; open: number; high: number; low: number; close: number };\ntype Props = { instrument: Instrument; timeframe: Timeframe; multiTimeframe: MultiTimeframeAnalysis | null };
+type CandleInput = { time: number; open: number; high: number; low: number; close: number };
+type Props = { instrument: Instrument; timeframe: Timeframe; multiTimeframe: MultiTimeframeAnalysis | null };
 type Result = {
   decision: "BUY" | "SELL" | "WAIT";
   confidence: number;
