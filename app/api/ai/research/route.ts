@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const requestHistory = new Map<string, number[]>();
+
 const schema = {
   type: "object",
   additionalProperties: false,
