@@ -190,7 +190,7 @@ export default function MultiTimeframeResearch({ instrument, onAnalysis }: Multi
               <div key={row.timeframe} style={panel}>
                 <p style={muted}>{row.timeframe} · {row.role}</p>
                 <strong style={{ color: directionColor(row.direction) }}>{row.direction}</strong>
-                <p style={muted}>{row.confirmed ? "Both engines agree" : "Not confirmed"}</p>
+                <p style={muted}>{row.reason}</p>
               </div>
             ))}
           </div>

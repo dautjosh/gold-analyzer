@@ -203,20 +203,22 @@ export function analyzeConfluence(input: {
     bearishCategories > bullishCategories ? "BEARISH" : "NEUTRAL";
 
   const opposing = Math.min(bullishCategories, bearishCategories);
-  const decisive = bias !== "NEUTRAL" && confirmedCategories >= 3 && opposing === 0;
-  const action = decisive ? (bias === "BULLISH" ? "BUY_BIAS" : "SELL_BIAS") : "WAIT";
-  const strength = decisive ? "STRONG" :
-    confirmedCategories >= 2 && opposing === 0 ? "MODERATE" : "WEAK";
+  const moderate = bias !== "NEUTRAL" && confirmedCategories >= 2 && opposing === 0;
+  const decisive = moderate && confirmedCategories >= 3;
+  const action = moderate ? (bias === "BULLISH" ? "BUY_BIAS" : "SELL_BIAS") : "WAIT";
+  const strength = decisive ? "STRONG" : moderate ? "MODERATE" : "WEAK";
 
   if (opposing > 0) warnings.push("Independent evidence categories conflict; directional bias is withheld.");
   if (confirmedCategories < 2) warnings.push("At least two independent evidence categories are required.");
-  if (confirmedCategories === 2 && opposing === 0) warnings.push("Two categories agree, but three are required for a qualified directional bias.");
+  if (moderate && !decisive) warnings.push("Moderate directional bias: two independent categories agree. Wait for stronger confirmation and a separately validated multi-timeframe trade plan.");
 
   return {
     status: "READY", bias, action, confirmedCategories,
     bullishCategories, bearishCategories, strength, categories, warnings,
     explanation: action === "WAIT"
-      ? "Evidence does not meet the qualified setup threshold. WAIT; this is not an entry signal."
-      : `${bias} bias has confirmation from at least three independent evidence categories. A separate valid trade plan is still required.`,
+      ? "Evidence is insufficient or conflicting. WAIT; no directional bias is issued."
+      : decisive
+        ? `${bias} bias has strong confirmation from at least three independent evidence categories. A separate valid trade plan is still required.`
+        : `${bias} bias has moderate confirmation from two independent evidence categories. This is not an entry signal; multi-timeframe alignment and a valid trade plan are still required.`,
   };
 }
