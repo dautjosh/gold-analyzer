@@ -3,7 +3,10 @@ import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type CandleInput = { time: number; open: number; high: number; low: number; close: number };\ntype OpenAIResponse = { output_text?: string; output?: Array<{ content?: Array<{ type: string; text?: string }> }> };\ntype ResearchResult = { decision: "BUY" | "SELL" | "WAIT"; confidence: number; entryLow: number; entryHigh: number; stopLoss: number; takeProfit1: number; takeProfit2: number; takeProfit3: number; rationale: string; confirmations: string[]; risks: string[] };\nconst requestHistory = new Map<string, number[]>();
+type CandleInput = { time: number; open: number; high: number; low: number; close: number };
+type OpenAIResponse = { output_text?: string; output?: Array<{ content?: Array<{ type: string; text?: string }> }> };
+type ResearchResult = { decision: "BUY" | "SELL" | "WAIT"; confidence: number; entryLow: number; entryHigh: number; stopLoss: number; takeProfit1: number; takeProfit2: number; takeProfit3: number; rationale: string; confirmations: string[]; risks: string[] };
+const requestHistory = new Map<string, number[]>();
 
 const schema = {
   type: "object",
