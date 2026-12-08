@@ -5,6 +5,7 @@ import { useState } from "react";
 import GoldChart from "./components/GoldChart";
 import LiveAnalysis from "./components/LiveAnalysis";
 import MultiTimeframeResearch from "./components/MultiTimeframeResearch";
+import AIResearchBrain from "./components/AIResearchBrain";
 import type { MultiTimeframeAnalysis } from "../lib/multi-timeframe";
 
 export type Timeframe = "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
@@ -99,6 +100,11 @@ export default function Home() {
         <div className="dashboard-section">
           <div className="section-kicker"><span>03</span> MULTI-TIMEFRAME RESEARCH</div>
           <MultiTimeframeResearch key={instrument} instrument={instrument} onAnalysis={setMultiTimeframe} />
+        </div>
+
+        <div className="dashboard-section">
+          <div className="section-kicker"><span>04</span> AI MARKET RESEARCH</div>
+          <AIResearchBrain key={`${instrument}-${timeframe}`} instrument={instrument} timeframe={timeframe} multiTimeframe={multiTimeframe} />
         </div>
 
         <footer className="footer">

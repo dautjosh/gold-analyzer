@@ -69,8 +69,11 @@ async function researchTimeframe(timeframe: ResearchTimeframe, instrument: Instr
     candle => candle.time + SECONDS[timeframe] <= now
   );
 
-  if (!hasFreshCompletedCandle(data.candles, SECONDS[timeframe], now)) {
-    throw new Error(`${timeframe}: latest completed candle is too old for current research.`);
+  // Daily markets can have weekend/holiday gaps. Allow a wider completed-bar
+  // freshness window for D1 while keeping intraday timeframes strict.
+  const maxCompletedBarAgeIntervals = timeframe === "D1" ? 4 : 2;
+  if (!hasFreshCompletedCandle(data.candles, SECONDS[timeframe], now, maxCompletedBarAgeIntervals)) {
+    throw new Error(`${timeframe}: latest completed candle is too old for current research (allowed age: ${maxCompletedBarAgeIntervals} intervals).`);
   }
 
   if (candles.length < 200) {

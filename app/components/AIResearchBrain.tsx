@@ -1,0 +1,91 @@
+"use client";
+
+import { useState } from "react";
+import type { Instrument, Timeframe } from "../page";
+import { calculateIndicators } from "../../lib/indicators";
+import { analyzeSMC } from "../../lib/smc";
+import { analyzeFibonacci } from "../../lib/fibonacci";
+import { analyzeConfluence } from "../../lib/confluence";
+import type { MultiTimeframeAnalysis } from "../../lib/multi-timeframe";
+
+type CandleInput = { time: number; open: number; high: number; low: number; close: number };
+type Props = { instrument: Instrument; timeframe: Timeframe; multiTimeframe: MultiTimeframeAnalysis | null };
+type Result = {
+  decision: "BUY" | "SELL" | "WAIT";
+  confidence: number;
+  entryLow: number; entryHigh: number; stopLoss: number;
+  takeProfit1: number; takeProfit2: number; takeProfit3: number;
+  rationale: string; confirmations: string[]; risks: string[];
+};
+const card: React.CSSProperties = { background: "#151b27", border: "1px solid #293346", borderRadius: 12, padding: 14 };
+const muted: React.CSSProperties = { color: "#929db0", fontSize: 12 };
+
+export default function AIResearchBrain({ instrument, timeframe, multiTimeframe }: Props) {
+  const [result, setResult] = useState<Result | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [ranAt, setRanAt] = useState("");
+
+  async function runResearch() {
+    if (busy) return;
+    setBusy(true); setError(""); setResult(null);
+    try {
+      const response = await fetch(`/api/market/candles?timeframe=${timeframe}&instrument=${encodeURIComponent(instrument)}`, { cache: "no-store" });
+      const market = await response.json();
+      if (!response.ok || !market.success || market.dataStatus !== "FRESH" || !Array.isArray(market.candles)) {
+        throw new Error(market.error || market.message || "Fresh market candles are unavailable.");
+      }
+      const seconds: Record<Timeframe, number> = { M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
+      const now = Math.floor(Date.now() / 1000);
+      const closed = market.candles.filter((c: CandleInput) => c.time + seconds[timeframe] <= now);
+      if (closed.length < 200) throw new Error("At least 200 completed candles are required for AI research.");
+      const indicators = calculateIndicators(closed);
+      const smc = analyzeSMC(closed, seconds[timeframe] * 6);
+      const fibonacci = analyzeFibonacci(closed);
+      const confluence = analyzeConfluence({ candles: closed, indicators, smc, fibonacci, currentTime: now, timeframe });
+      if (indicators.status !== "READY" || smc.status !== "READY") throw new Error("Technical research could not be calculated from this feed.");
+      const ai = await fetch("/api/ai/research", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instrument, timeframe, candles: closed.slice(-120), indicators, smc, fibonacci, confluence, multiTimeframe })
+      });
+      const payload = await ai.json();
+      if (!ai.ok || !payload.success) throw new Error(payload.error || "AI research failed.");
+      setResult(payload.analysis); setRanAt(new Date().toLocaleString());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "AI research failed.");
+    } finally { setBusy(false); }
+  }
+
+  const price = (n: number) => n > 0 ? n.toFixed(instrument === "BTC/USD" ? 2 : 2) : "—";
+  const decisionColor = result?.decision === "BUY" ? "#4ade80" : result?.decision === "SELL" ? "#fb7185" : "#fbbf24";
+
+  return (
+    <section style={{ ...card, borderLeft: "3px solid #8b9cf6", color: "#f3f4f6" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+        <div><h3 style={{ margin: 0, fontSize: 18 }}>AI RESEARCH BRAIN</h3><p style={muted}>OpenAI analysis · completed candles · no trade execution</p></div>
+        <button onClick={() => void runResearch()} disabled={busy} style={{ padding: "10px 14px", border: 0, borderRadius: 8, background: "#a5b4fc", color: "#111827", fontWeight: 700, opacity: busy ? 0.6 : 1 }}>
+          {busy ? "Researching..." : "Run AI Research"}
+        </button>
+      </div>
+      <p style={muted}>Reads technical indicators, Smart Money, Fibonacci, recent OHLC candles and the latest six-timeframe scan when available. This is an AI reasoning layer, not a separately trained price-prediction neural network.</p>
+      {error && <p role="alert" style={{ color: "#ffb4bd" }}>{error}</p>}
+      {result && <>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12, margin: "14px 0" }}>
+          <strong style={{ color: decisionColor, fontSize: 25 }}>{result.decision}</strong>
+          <span style={muted}>Evidence confidence: {result.confidence}% · not probability of profit</span>
+        </div>
+        {result.decision !== "WAIT" && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(120px,1fr))", gap: 8 }}>
+          <div style={card}><p style={muted}>ENTRY ZONE</p><strong>{price(result.entryLow)} – {price(result.entryHigh)}</strong></div>
+          <div style={card}><p style={muted}>STOP LOSS</p><strong style={{ color: "#fb7185" }}>{price(result.stopLoss)}</strong></div>
+          <div style={card}><p style={muted}>TP1</p><strong style={{ color: "#4ade80" }}>{price(result.takeProfit1)}</strong></div>
+          <div style={card}><p style={muted}>TP2</p><strong style={{ color: "#4ade80" }}>{price(result.takeProfit2)}</strong></div>
+          <div style={card}><p style={muted}>TP3</p><strong style={{ color: "#4ade80" }}>{price(result.takeProfit3)}</strong></div>
+        </div>}
+        <p>{result.rationale}</p>
+        {result.confirmations.length > 0 && <><strong>Confirmations</strong><ul style={muted}>{result.confirmations.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
+        {result.risks.length > 0 && <><strong>Risks / missing evidence</strong><ul style={muted}>{result.risks.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
+        <p style={muted}>Research generated: {ranAt}. Refresh to obtain a new assessment.</p>
+      </>}
+    </section>
+  );
+}
