@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 type CandleInput = { time: number; open: number; high: number; low: number; close: number };
 type OpenAIResponse = { output_text?: string; output?: Array<{ content?: Array<{ type: string; text?: string }> }> };
-type ResearchResult = { decision: "BUY" | "SELL" | "WAIT"; confidence: number; entryLow: number; entryHigh: number; stopLoss: number; takeProfit1: number; takeProfit2: number; takeProfit3: number; marketRegime: string; timeframeRead: string; bullishCase: string; bearishCase: string; rationale: string; confirmations: string[]; missingConfirmations: string[]; invalidation: string; nextChecks: string[]; risks: string[] };
+type ResearchResult = { decision: "BUY" | "SELL" | "WAIT"; confidence: number; strategy: "SCALP" | "SWING"; entryLow: number; entryHigh: number; stopLoss: number; takeProfit1: number; takeProfit2: number; takeProfit3: number; marketRegime: string; timeframeRead: string; bullishCase: string; bearishCase: string; rationale: string; confirmations: string[]; missingConfirmations: string[]; invalidation: string; nextChecks: string[]; risks: string[] };
 const requestHistory = new Map<string, number[]>();
 
 const schema = {
@@ -76,10 +76,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Research payload is too large." }, { status: 413 });
     }
     const body = JSON.parse(rawBody);
-    const { instrument, timeframe, candles, indicators, smc, fibonacci, confluence, multiTimeframe } = body ?? {};
+    const { instrument, timeframe, strategy, candles, indicators, smc, fibonacci, confluence, multiTimeframe } = body ?? {};
 
     if (!["XAU/USD", "BTC/USD"].includes(instrument) ||
         !["M5", "M15", "M30", "H1", "H4", "D1"].includes(timeframe) ||
+        !["SCALP", "SWING"].includes(strategy) ||
         !Array.isArray(candles) || candles.length < 50 || candles.length > 200 ||
         !indicators || !smc || !fibonacci || !confluence) {
       return NextResponse.json({ error: "Invalid or incomplete market research payload." }, { status: 400 });
@@ -126,7 +127,7 @@ export async function POST(request: NextRequest) {
       ? multiTimeframe : null;
 
     const prompt = {
-      instrument, timeframe, currentPrice: latest.close, atr,
+      instrument, timeframe, strategy, currentPrice: latest.close, atr,
       candles: candles.slice(-80),
       indicators, smartMoney: smc, fibonacci, confluence,
       multiTimeframe: usableMultiTimeframe,
@@ -136,7 +137,8 @@ export async function POST(request: NextRequest) {
         "Consider D1/H4/H1 context, M30/M15 setup and M5 trigger when multi-timeframe data is supplied.",
         "Explain bullish and bearish evidence separately, then identify the exact timeframe disagreement and missing confirmations.",
         "Distinguish market regime (trend, range, transition or unclear) from directional bias and from an actionable entry.",
-        "If the supplied multi-timeframe scan is not ALIGNED with a matching BUY_BIAS or SELL_BIAS, the decision MUST be WAIT and every price field MUST be 0.",
+        strategy === "SCALP" ? "SCALP mode: use M15 for setup and M5 for trigger. Both must confirm the same direction. M30 and H1 must not show an opposing confirmed direction. D1/H4 are context, not mandatory directional votes. Build a tighter pullback/retest entry zone; if the scan lacks these conditions, WAIT." : "SWING mode: at least two of D1/H4/H1 must confirm the same direction with no opposing confirmed macro direction. At least one of M30/M15 must confirm that direction and neither may oppose it. M5 is not required for a swing entry. Build a wider structural pullback entry zone; if the scan lacks these conditions, WAIT.",
+        "If the strategy-specific timeframe conditions are not satisfied, the decision MUST be WAIT and every price field MUST be 0.",
         "Never let a bullish M5 trigger override neutral or bearish higher-timeframe evidence. Never invent a future condition as if it has already happened.",
         "For WAIT, give observable next checks and a clear invalidation condition; do not manufacture entry, stop or targets.",
         "Return WAIT if evidence is conflicting, stale, incomplete, or no defensible setup exists.",
@@ -154,7 +156,7 @@ export async function POST(request: NextRequest) {
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: process.env.OPENAI_MODEL || "gpt-5.4-mini",
-        instructions: "You are a rigorous multi-timeframe market research analyst. First assess data quality and market regime, then compare independent evidence and timeframe alignment. Separate observed facts from conditional scenarios. Explain both bullish and bearish cases, identify missing confirmations and invalidation. Never claim a setup is ready unless the supplied six-timeframe scan is ALIGNED in the same direction. Never fabricate prices, events, volume, news or missing data. Confidence measures evidence quality, never probability of profit. Return only the required structured result.",
+        instructions: "You are a rigorous multi-timeframe market research analyst. Respect the selected SCALP or SWING strategy and use its separate timeframe rules. For SCALP, prioritize M15 setup and M5 trigger; for SWING, prioritize D1/H4/H1 structure and M30/M15 pullback. Do not apply the scalp M5 trigger requirement to swing trades. First assess data quality and market regime, then compare independent evidence and timeframe alignment. Separate observed facts from conditional scenarios. Explain both bullish and bearish cases, identify missing confirmations and invalidation. Never claim a setup is ready unless the supplied six-timeframe scan is ALIGNED in the same direction. Never fabricate prices, events, volume, news or missing data. Confidence measures evidence quality, never probability of profit. Return only the required structured result.",
         input: JSON.stringify(prompt),
         text: { format: { type: "json_schema", name: "market_research", strict: true, schema } },
         max_output_tokens: 1200
@@ -238,14 +240,36 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "AI result failed output validation." }, { status: 502 });
     }
 
-    const alignedDirection = usableMultiTimeframe && usableMultiTimeframe.phase === "ALIGNED"
-      ? usableMultiTimeframe.decision === "BUY_BIAS" ? "BUY" : usableMultiTimeframe.decision === "SELL_BIAS" ? "SELL" : "WAIT"
-      : "WAIT";
+    const rows = usableMultiTimeframe && Array.isArray(usableMultiTimeframe.rows) ? usableMultiTimeframe.rows : [];
+    const directionAt = (tf: string) => rows.find((row: unknown) => isRecord(row) && row.timeframe === tf)?.direction;
+    const same = (value: unknown, direction: "BULLISH" | "BEARISH") => value === direction;
+    let alignedDirection: "BUY" | "SELL" | "WAIT" = "WAIT";
+    if (usableMultiTimeframe) {
+      for (const direction of ["BULLISH", "BEARISH"] as const) {
+        const macro = ["D1", "H4", "H1"].map(directionAt);
+        const setup = ["M30", "M15"].map(directionAt);
+        const m5 = directionAt("M5");
+        const h1 = directionAt("H1");
+        const m30 = directionAt("M30");
+        const scalpReady = same(directionAt("M15"), direction) && same(m5, direction) &&
+          (!same(m30, direction === "BULLISH" ? "BEARISH" : "BULLISH")) &&
+          (!same(h1, direction === "BULLISH" ? "BEARISH" : "BULLISH"));
+        const macroCount = macro.filter(value => same(value, direction)).length;
+        const macroOpposed = macro.some(value => same(value, direction === "BULLISH" ? "BEARISH" : "BULLISH"));
+        const setupOpposed = setup.some(value => same(value, direction === "BULLISH" ? "BEARISH" : "BULLISH"));
+        const swingReady = macroCount >= 2 && !macroOpposed &&
+          setup.some(value => same(value, direction)) && !setupOpposed;
+        if ((strategy === "SCALP" && scalpReady) || (strategy === "SWING" && swingReady)) {
+          alignedDirection = direction === "BULLISH" ? "BUY" : "SELL";
+          break;
+        }
+      }
+    }
     if (analysis.decision !== "WAIT" && analysis.decision !== alignedDirection) {
       analysis.decision = "WAIT";
-      analysis.risks = [...analysis.risks, "The six-timeframe scan is not fully aligned with this proposed direction; directional trade levels are blocked."];
-      analysis.missingConfirmations = [...analysis.missingConfirmations, "Wait for D1/H4/H1 agreement, setup-timeframe confirmation and an M5 trigger in the same direction."];
-      analysis.rationale = "The AI identified a possible direction, but the six-timeframe safety gate does not confirm it. WAIT; no trade levels are issued.";
+      analysis.risks = [...analysis.risks, `The ${strategy.toLowerCase()}-specific timeframe conditions do not confirm this proposed direction; trade levels are blocked.`];
+      analysis.missingConfirmations = [...analysis.missingConfirmations, strategy === "SCALP" ? "Wait for M15 setup and M5 trigger to agree, with no opposing M30/H1 direction." : "Wait for at least two of D1/H4/H1 and at least one of M30/M15 to agree, with no opposing confirmed direction."];
+      analysis.rationale = `The AI identified a possible direction, but the ${strategy.toLowerCase()} timeframe safety rules do not confirm it. WAIT; no trade levels are issued.`;
     }
 
     if (analysis.decision === "WAIT") {
@@ -276,7 +300,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ success: true, analysis, model: process.env.OPENAI_MODEL || "gpt-5.4-mini" });
+    return NextResponse.json({ success: true, analysis: { ...analysis, strategy }, model: process.env.OPENAI_MODEL || "gpt-5.4-mini" });
   } catch (error) {
     console.error("AI research error:", error);
     return NextResponse.json({ error: "Unable to complete AI market research. Please retry." }, { status: 500 });
