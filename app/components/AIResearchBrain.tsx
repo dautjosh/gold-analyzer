@@ -15,7 +15,8 @@ type Result = {
   confidence: number;
   entryLow: number; entryHigh: number; stopLoss: number;
   takeProfit1: number; takeProfit2: number; takeProfit3: number;
-  rationale: string; confirmations: string[]; risks: string[];
+  marketRegime: string; timeframeRead: string; bullishCase: string; bearishCase: string;
+  rationale: string; confirmations: string[]; missingConfirmations: string[]; invalidation: string; nextChecks: string[]; risks: string[];
 };
 const card: React.CSSProperties = { background: "#151b27", border: "1px solid #293346", borderRadius: 12, padding: 14 };
 const muted: React.CSSProperties = { color: "#929db0", fontSize: 12 };
@@ -81,9 +82,17 @@ export default function AIResearchBrain({ instrument, timeframe, multiTimeframe 
           <div style={card}><p style={muted}>TP2</p><strong style={{ color: "#4ade80" }}>{price(result.takeProfit2)}</strong></div>
           <div style={card}><p style={muted}>TP3</p><strong style={{ color: "#4ade80" }}>{price(result.takeProfit3)}</strong></div>
         </div>}
+        <div style={{ ...card, marginTop: 12 }}><strong>MARKET REGIME</strong><p>{result.marketRegime}</p><strong>TIMEFRAME READING</strong><p>{result.timeframeRead}</p></div>
         <p>{result.rationale}</p>
-        {result.confirmations.length > 0 && <><strong>Confirmations</strong><ul style={muted}>{result.confirmations.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
-        {result.risks.length > 0 && <><strong>Risks / missing evidence</strong><ul style={muted}>{result.risks.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 8 }}>
+          <div style={card}><strong style={{ color: "#4ade80" }}>BULLISH CASE</strong><p>{result.bullishCase}</p></div>
+          <div style={card}><strong style={{ color: "#fb7185" }}>BEARISH CASE</strong><p>{result.bearishCase}</p></div>
+        </div>
+        {result.confirmations.length > 0 && <><strong>Confirmed evidence</strong><ul style={muted}>{result.confirmations.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
+        {result.missingConfirmations.length > 0 && <><strong>What is still missing</strong><ul style={muted}>{result.missingConfirmations.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
+        {result.nextChecks.length > 0 && <><strong>What to watch next</strong><ul style={muted}>{result.nextChecks.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
+        <div style={card}><strong>INVALIDATION</strong><p>{result.invalidation}</p></div>
+        {result.risks.length > 0 && <><strong>Risks</strong><ul style={muted}>{result.risks.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
         <p style={muted}>Research generated: {ranAt}. Refresh to obtain a new assessment.</p>
       </>}
     </section>
