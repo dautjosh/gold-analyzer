@@ -15,12 +15,14 @@ type Result = {
   confidence: number;
   entryLow: number; entryHigh: number; stopLoss: number;
   takeProfit1: number; takeProfit2: number; takeProfit3: number;
-  rationale: string; confirmations: string[]; risks: string[];
+  marketRegime: string; timeframeRead: string; bullishCase: string; bearishCase: string;
+  rationale: string; confirmations: string[]; missingConfirmations: string[]; invalidation: string; nextChecks: string[]; risks: string[];
 };
 const card: React.CSSProperties = { background: "#151b27", border: "1px solid #293346", borderRadius: 12, padding: 14 };
 const muted: React.CSSProperties = { color: "#929db0", fontSize: 12 };
 
 export default function AIResearchBrain({ instrument, timeframe, multiTimeframe }: Props) {
+  const [strategy, setStrategy] = useState<"SCALP" | "SWING">("SCALP");
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -46,7 +48,7 @@ export default function AIResearchBrain({ instrument, timeframe, multiTimeframe 
       if (indicators.status !== "READY" || smc.status !== "READY") throw new Error("Technical research could not be calculated from this feed.");
       const ai = await fetch("/api/ai/research", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ instrument, timeframe, candles: closed.slice(-120), indicators, smc, fibonacci, confluence, multiTimeframe })
+        body: JSON.stringify({ instrument, timeframe, strategy, candles: closed.slice(-120), indicators, smc, fibonacci, confluence, multiTimeframe })
       });
       const payload = await ai.json();
       if (!ai.ok || !payload.success) throw new Error(payload.error || "AI research failed.");
@@ -67,7 +69,9 @@ export default function AIResearchBrain({ instrument, timeframe, multiTimeframe 
           {busy ? "Researching..." : "Run AI Research"}
         </button>
       </div>
-      <p style={muted}>Reads technical indicators, Smart Money, Fibonacci, recent OHLC candles and the latest six-timeframe scan when available. This is an AI reasoning layer, not a separately trained price-prediction neural network.</p>
+      <div style={{ display: "flex", gap: 8, margin: "12px 0" }}><button type="button" onClick={() => { setStrategy("SCALP"); setResult(null); }} aria-pressed={strategy === "SCALP"} style={{ padding: "9px 13px", borderRadius: 8, border: "1px solid #59627a", background: strategy === "SCALP" ? "#a5b4fc" : "#202838", color: strategy === "SCALP" ? "#111827" : "#e5e7eb", fontWeight: 700 }}>SCALPER ENTRY</button><button type="button" onClick={() => { setStrategy("SWING"); setResult(null); }} aria-pressed={strategy === "SWING"} style={{ padding: "9px 13px", borderRadius: 8, border: "1px solid #59627a", background: strategy === "SWING" ? "#a5b4fc" : "#202838", color: strategy === "SWING" ? "#111827" : "#e5e7eb", fontWeight: 700 }}>SWING ENTRY</button></div>
+      <p style={muted}>{strategy === "SCALP" ? "Scalping: M15 setup + M5 trigger; M30/H1 must not oppose. Tighter entry and risk zones." : "Swing: D1/H4/H1 structure + M30/M15 setup; M5 trigger is not required. Wider structural pullback zones."}</p>
+      <p style={muted}>Reads technical indicators, Smart Money, Fibonacci, recent OHLC candles and the latest six-timeframe scan. Analysis only; no trade execution.</p>
       {error && <p role="alert" style={{ color: "#ffb4bd" }}>{error}</p>}
       {result && <>
         <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12, margin: "14px 0" }}>
@@ -75,16 +79,24 @@ export default function AIResearchBrain({ instrument, timeframe, multiTimeframe 
           <span style={muted}>Evidence confidence: {result.confidence}% · not probability of profit</span>
         </div>
         {result.decision !== "WAIT" && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(120px,1fr))", gap: 8 }}>
-          <div style={card}><p style={muted}>ENTRY ZONE</p><strong>{price(result.entryLow)} – {price(result.entryHigh)}</strong></div>
+          <div style={card}><p style={muted}>{strategy === "SCALP" ? "SCALP ENTRY ZONE" : "SWING ENTRY ZONE"}</p><strong>{price(result.entryLow)} – {price(result.entryHigh)}</strong></div>
           <div style={card}><p style={muted}>STOP LOSS</p><strong style={{ color: "#fb7185" }}>{price(result.stopLoss)}</strong></div>
           <div style={card}><p style={muted}>TP1</p><strong style={{ color: "#4ade80" }}>{price(result.takeProfit1)}</strong></div>
           <div style={card}><p style={muted}>TP2</p><strong style={{ color: "#4ade80" }}>{price(result.takeProfit2)}</strong></div>
           <div style={card}><p style={muted}>TP3</p><strong style={{ color: "#4ade80" }}>{price(result.takeProfit3)}</strong></div>
         </div>}
+        <div style={{ ...card, marginTop: 12 }}><strong>MARKET REGIME</strong><p>{result.marketRegime}</p><strong>TIMEFRAME READING</strong><p>{result.timeframeRead}</p></div>
         <p>{result.rationale}</p>
-        {result.confirmations.length > 0 && <><strong>Confirmations</strong><ul style={muted}>{result.confirmations.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
-        {result.risks.length > 0 && <><strong>Risks / missing evidence</strong><ul style={muted}>{result.risks.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
-        <p style={muted}>Research generated: {ranAt}. Refresh to obtain a new assessment.</p>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 8 }}>
+          <div style={card}><strong style={{ color: "#4ade80" }}>BULLISH CASE</strong><p>{result.bullishCase}</p></div>
+          <div style={card}><strong style={{ color: "#fb7185" }}>BEARISH CASE</strong><p>{result.bearishCase}</p></div>
+        </div>
+        {result.confirmations.length > 0 && <><strong>Confirmed evidence</strong><ul style={muted}>{result.confirmations.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
+        {result.missingConfirmations.length > 0 && <><strong>What is still missing</strong><ul style={muted}>{result.missingConfirmations.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
+        {result.nextChecks.length > 0 && <><strong>What to watch next</strong><ul style={muted}>{result.nextChecks.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
+        <div style={card}><strong>INVALIDATION</strong><p>{result.invalidation}</p></div>
+        {result.risks.length > 0 && <><strong>Risks</strong><ul style={muted}>{result.risks.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
+        <p style={muted}>Strategy: {strategy === "SCALP" ? "Scalper" : "Swing"} · Research generated: {ranAt}. Refresh to obtain a new assessment.</p>
       </>}
     </section>
   );
