@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 type CandleInput = { time: number; open: number; high: number; low: number; close: number };
 type OpenAIResponse = { output_text?: string; output?: Array<{ content?: Array<{ type: string; text?: string }> }> };
-type ResearchResult = { decision: "BUY" | "SELL" | "WAIT"; confidence: number; entryLow: number; entryHigh: number; stopLoss: number; takeProfit1: number; takeProfit2: number; takeProfit3: number; rationale: string; confirmations: string[]; risks: string[] };
+type ResearchResult = { decision: "BUY" | "SELL" | "WAIT"; confidence: number; entryLow: number; entryHigh: number; stopLoss: number; takeProfit1: number; takeProfit2: number; takeProfit3: number; marketRegime: string; timeframeRead: string; bullishCase: string; bearishCase: string; rationale: string; confirmations: string[]; missingConfirmations: string[]; invalidation: string; nextChecks: string[]; risks: string[] };
 const requestHistory = new Map<string, number[]>();
 
 const schema = {
@@ -20,11 +20,18 @@ const schema = {
     takeProfit1: { type: "number" },
     takeProfit2: { type: "number" },
     takeProfit3: { type: "number" },
+    marketRegime: { type: "string" },
+    timeframeRead: { type: "string" },
+    bullishCase: { type: "string" },
+    bearishCase: { type: "string" },
     rationale: { type: "string" },
     confirmations: { type: "array", items: { type: "string" } },
+    missingConfirmations: { type: "array", items: { type: "string" } },
+    invalidation: { type: "string" },
+    nextChecks: { type: "array", items: { type: "string" } },
     risks: { type: "array", items: { type: "string" } }
   },
-  required: ["decision", "confidence", "entryLow", "entryHigh", "stopLoss", "takeProfit1", "takeProfit2", "takeProfit3", "rationale", "confirmations", "risks"]
+  required: ["decision", "confidence", "entryLow", "entryHigh", "stopLoss", "takeProfit1", "takeProfit2", "takeProfit3", "marketRegime", "timeframeRead", "bullishCase", "bearishCase", "rationale", "confirmations", "missingConfirmations", "invalidation", "nextChecks", "risks"]
 } as const;
 
 function finite(value: unknown): value is number {
@@ -127,6 +134,11 @@ export async function POST(request: NextRequest) {
         "Use only the supplied completed-candle market evidence. Never invent external prices or news.",
         "Interpret all indicators together; RSI and MACD are correlated momentum evidence, not independent votes.",
         "Consider D1/H4/H1 context, M30/M15 setup and M5 trigger when multi-timeframe data is supplied.",
+        "Explain bullish and bearish evidence separately, then identify the exact timeframe disagreement and missing confirmations.",
+        "Distinguish market regime (trend, range, transition or unclear) from directional bias and from an actionable entry.",
+        "If the supplied multi-timeframe scan is not ALIGNED with a matching BUY_BIAS or SELL_BIAS, the decision MUST be WAIT and every price field MUST be 0.",
+        "Never let a bullish M5 trigger override neutral or bearish higher-timeframe evidence. Never invent a future condition as if it has already happened.",
+        "For WAIT, give observable next checks and a clear invalidation condition; do not manufacture entry, stop or targets.",
         "Return WAIT if evidence is conflicting, stale, incomplete, or no defensible setup exists.",
         "For BUY, entry and stop must be below/around current price as a pullback idea, stopLoss below entry, targets above entry.",
         "For SELL, entry and stop must be above/around current price as a rally idea, stopLoss above entry, targets below entry.",
@@ -142,7 +154,7 @@ export async function POST(request: NextRequest) {
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: process.env.OPENAI_MODEL || "gpt-5.4-mini",
-        instructions: "You are a cautious market research analyst. Produce evidence-based analysis, not trade execution. Never fabricate missing data. Return only the required structured result.",
+        instructions: "You are a rigorous multi-timeframe market research analyst. First assess data quality and market regime, then compare independent evidence and timeframe alignment. Separate observed facts from conditional scenarios. Explain both bullish and bearish cases, identify missing confirmations and invalidation. Never claim a setup is ready unless the supplied six-timeframe scan is ALIGNED in the same direction. Never fabricate prices, events, volume, news or missing data. Confidence measures evidence quality, never probability of profit. Return only the required structured result.",
         input: JSON.stringify(prompt),
         text: { format: { type: "json_schema", name: "market_research", strict: true, schema } },
         max_output_tokens: 1200
@@ -214,11 +226,26 @@ export async function POST(request: NextRequest) {
         !Number.isInteger(analysis.confidence) || analysis.confidence < 0 || analysis.confidence > 100 ||
         !numeric.every((value) => finite(value) && Math.abs(value) < 1e12) ||
         typeof analysis.rationale !== "string" || analysis.rationale.length > 1200 ||
+        ![analysis.marketRegime, analysis.timeframeRead, analysis.bullishCase, analysis.bearishCase, analysis.invalidation].every((item) => typeof item === "string" && item.length <= 500) ||
         !Array.isArray(analysis.confirmations) || analysis.confirmations.length > 8 ||
         !analysis.confirmations.every((item) => typeof item === "string" && item.length <= 240) ||
+        !Array.isArray(analysis.missingConfirmations) || analysis.missingConfirmations.length > 8 ||
+        !analysis.missingConfirmations.every((item) => typeof item === "string" && item.length <= 240) ||
+        !Array.isArray(analysis.nextChecks) || analysis.nextChecks.length > 8 ||
+        !analysis.nextChecks.every((item) => typeof item === "string" && item.length <= 240) ||
         !Array.isArray(analysis.risks) || analysis.risks.length > 8 ||
         !analysis.risks.every((item) => typeof item === "string" && item.length <= 240)) {
       return NextResponse.json({ error: "AI result failed output validation." }, { status: 502 });
+    }
+
+    const alignedDirection = usableMultiTimeframe && usableMultiTimeframe.phase === "ALIGNED"
+      ? usableMultiTimeframe.decision === "BUY_BIAS" ? "BUY" : usableMultiTimeframe.decision === "SELL_BIAS" ? "SELL" : "WAIT"
+      : "WAIT";
+    if (analysis.decision !== "WAIT" && analysis.decision !== alignedDirection) {
+      analysis.decision = "WAIT";
+      analysis.risks = [...analysis.risks, "The six-timeframe scan is not fully aligned with this proposed direction; directional trade levels are blocked."];
+      analysis.missingConfirmations = [...analysis.missingConfirmations, "Wait for D1/H4/H1 agreement, setup-timeframe confirmation and an M5 trigger in the same direction."];
+      analysis.rationale = "The AI identified a possible direction, but the six-timeframe safety gate does not confirm it. WAIT; no trade levels are issued.";
     }
 
     if (analysis.decision === "WAIT") {
@@ -244,6 +271,7 @@ export async function POST(request: NextRequest) {
         analysis.entryLow = analysis.entryHigh = analysis.stopLoss = 0;
         analysis.takeProfit1 = analysis.takeProfit2 = analysis.takeProfit3 = 0;
         analysis.risks = [...analysis.risks, "The proposed prices failed independent server-side risk validation; no trade levels are issued."];
+        analysis.missingConfirmations = [...analysis.missingConfirmations, "A price zone, structural stop and TP1 with at least 1.5:1 reward/risk must pass server validation."];
         analysis.rationale = "AI found a possible direction, but its proposed levels failed risk validation. Wait for a valid setup.";
       }
     }
