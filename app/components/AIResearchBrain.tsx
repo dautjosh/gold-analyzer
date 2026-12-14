@@ -40,7 +40,7 @@ export default function AIResearchBrain({ instrument, timeframe, multiTimeframe 
       const seconds: Record<Timeframe, number> = { M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
       const now = Math.floor(Date.now() / 1000);
       const closed = market.candles.filter((c: CandleInput) => c.time + seconds[timeframe] <= now);
-      if (closed.length < 200) throw new Error("At least 200 completed candles are required for AI research.");
+      if (closed.length < 50) throw new Error("At least 50 completed candles are required for price-action research.");
       const indicators = calculateIndicators(closed);
       const smc = analyzeSMC(closed, seconds[timeframe] * 6);
       const fibonacci = analyzeFibonacci(closed);
@@ -71,7 +71,7 @@ export default function AIResearchBrain({ instrument, timeframe, multiTimeframe 
       </div>
       <div style={{ display: "flex", gap: 8, margin: "12px 0" }}><button type="button" onClick={() => { setStrategy("SCALP"); setResult(null); }} aria-pressed={strategy === "SCALP"} style={{ padding: "9px 13px", borderRadius: 8, border: "1px solid #59627a", background: strategy === "SCALP" ? "#a5b4fc" : "#202838", color: strategy === "SCALP" ? "#111827" : "#e5e7eb", fontWeight: 700 }}>SCALPER ENTRY</button><button type="button" onClick={() => { setStrategy("SWING"); setResult(null); }} aria-pressed={strategy === "SWING"} style={{ padding: "9px 13px", borderRadius: 8, border: "1px solid #59627a", background: strategy === "SWING" ? "#a5b4fc" : "#202838", color: strategy === "SWING" ? "#111827" : "#e5e7eb", fontWeight: 700 }}>SWING ENTRY</button></div>
       <p style={muted}>{strategy === "SCALP" ? "Scalping: M15 setup + M5 trigger; M30/H1 must not oppose. Tighter entry and risk zones." : "Swing: D1/H4/H1 structure + M30/M15 setup; M5 trigger is not required. Wider structural pullback zones."}</p>
-      <p style={muted}>Reads technical indicators, Smart Money, Fibonacci, recent OHLC candles and the latest six-timeframe scan. Analysis only; no trade execution.</p>
+      <p style={muted}>Reads market structure, liquidity, supply/demand, Fibonacci and ATR. Timeframe context adjusts confidence; no single indicator controls the decision. Analysis only; no trade execution.</p>
       {error && <p role="alert" style={{ color: "#ffb4bd" }}>{error}</p>}
       {result && <>
         <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12, margin: "14px 0" }}>
