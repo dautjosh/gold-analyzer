@@ -71,11 +71,11 @@ export default function AIResearchBrain({ instrument, timeframe, multiTimeframe 
       </div>
       <div style={{ display: "flex", gap: 8, margin: "12px 0" }}><button type="button" onClick={() => { setStrategy("SCALP"); setResult(null); }} aria-pressed={strategy === "SCALP"} style={{ padding: "9px 13px", borderRadius: 8, border: "1px solid #59627a", background: strategy === "SCALP" ? "#a5b4fc" : "#202838", color: strategy === "SCALP" ? "#111827" : "#e5e7eb", fontWeight: 700 }}>SCALPER ENTRY</button><button type="button" onClick={() => { setStrategy("SWING"); setResult(null); }} aria-pressed={strategy === "SWING"} style={{ padding: "9px 13px", borderRadius: 8, border: "1px solid #59627a", background: strategy === "SWING" ? "#a5b4fc" : "#202838", color: strategy === "SWING" ? "#111827" : "#e5e7eb", fontWeight: 700 }}>SWING ENTRY</button></div>
       <p style={muted}>{strategy === "SCALP" ? "Scalping: M15 setup + M5 trigger; M30/H1 must not oppose. Tighter entry and risk zones." : "Swing: D1/H4/H1 structure + M30/M15 setup; M5 trigger is not required. Wider structural pullback zones."}</p>
-      <p style={muted}>Reads market structure, liquidity, supply/demand, Fibonacci and ATR. Timeframe context adjusts confidence; no single indicator controls the decision. Analysis only; no trade execution.</p>
+      <p style={muted}>Reads market structure, liquidity, supply/demand, Fibonacci and ATR. The engine ranks trend pullbacks, sweep reversals, breakout retests, range reversals and volatility expansions; chart patterns are supporting evidence, not standalone signals. Analysis only; no trade execution.</p>
       {error && <p role="alert" style={{ color: "#ffb4bd" }}>{error}</p>}
       {result && <>
         <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12, margin: "14px 0" }}>
-          <strong style={{ color: decisionColor, fontSize: 25 }}>{result.decision}</strong>
+          <strong style={{ color: decisionColor, fontSize: 25 }}>{result.decision}</strong>\n          <span style={muted}>Strategy: {result.setupType.replaceAll("_", " ")}</span>
           <span style={muted}>Evidence confidence: {result.confidence}% · not probability of profit</span>
         </div>
         {result.decision !== "WAIT" && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(120px,1fr))", gap: 8 }}>
