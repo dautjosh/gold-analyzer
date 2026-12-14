@@ -54,12 +54,14 @@ export function buildTradePlan(input:{
   targetPrices.push(firstStructural??(bullish?entry+risk*2:entry-risk*2));
   for(const level of swingTargets) {
     if(targetPrices.length>=3)break;
-    if(Math.abs(level-targetPrices[targetPrices.length-1])>atr*0.2)targetPrices.push(level);
+    const distance=Math.abs(level-entry), previousDistance=Math.abs(targetPrices[targetPrices.length-1]-entry);
+    if(distance>previousDistance+atr*0.2)targetPrices.push(level);
   }
   while(targetPrices.length<3) {
     const multiple=targetPrices.length===1?2.5:3;
     targetPrices.push(bullish?entry+risk*multiple:entry-risk*multiple);
   }
+  targetPrices.sort((a,b)=>bullish?a-b:b-a);
   const targets=targetPrices.slice(0,3).map((target,index)=>({label:(["TP1","TP2","TP3"] as const)[index],price:target,rewardRisk:Math.abs(target-entry)/risk}));
   const inside=price>=zone.low&&price<=zone.high;
   const mtfAge=multiTimeframe?Date.now()-multiTimeframe.generatedAt:Infinity;
