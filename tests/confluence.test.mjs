@@ -17,7 +17,7 @@ function base(){
  fibonacci:fib,currentTime:start+49*300+60,timeframe:"M5"};
 }
 test("a liquidity sweep alone is context and does not create a directional bias",()=>{
- const input=base(); input.smc.liquiditySweeps=[{direction:"BULLISH",level:2650,time:input.currentTime-60,wick:2650.4}];
+ const input=base(); input.candles[48]={...input.candles[48],open:2650,high:2650.3,low:2649.8,close:2650.1}; input.candles[49]={...input.candles[49],open:2650,high:2650.3,low:2649.8,close:2650.1}; input.smc.liquiditySweeps=[{direction:"BULLISH",level:2650,time:input.currentTime-60,wick:2650.4}];
  const result=analyzeConfluence(input);
  assert.equal(result.categories.find(c=>c.name==="Liquidity")?.direction,"BULLISH");
  assert.equal(result.bullishCategories,1); assert.equal(result.action,"WAIT");
