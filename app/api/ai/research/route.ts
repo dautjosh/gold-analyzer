@@ -110,7 +110,7 @@ export async function POST(request: NextRequest) {
     }
 
     const regime = detectMarketRegime({ candles, indicators });
-    const strategySelection = selectAdaptiveStrategy({ candles, atr, smc, fibonacci, regime: regime.label });
+    const strategySelection = selectAdaptiveStrategy({ candles, atr, smc, fibonacci, regime: regime.label, maxSignalAgeSeconds: TIMEFRAME_SECONDS[timeframe] * 6 });
 
     // Never let an old or partial scan masquerade as current multi-timeframe confirmation.
     const mtfRows = isRecord(multiTimeframe) && Array.isArray(multiTimeframe.rows)
@@ -140,7 +140,7 @@ export async function POST(request: NextRequest) {
         "Prioritize market structure, liquidity sweeps, supply/demand zones, Fibonacci reactions and ATR. EMA, RSI, MACD and ADX are not required confirmations.",
         "Consider D1/H4/H1 context, M30/M15 setup and M5 trigger when multi-timeframe data is supplied.",
         "Explain bullish and bearish evidence separately, then identify the exact timeframe disagreement and missing confirmations.",
-        "Use deterministicMarketRegime as context and deterministicStrategySelection as the ranked strategy candidates. Do not invent evidence or claim a pattern unless it appears in the supplied pattern list.",
+        "Use deterministicMarketRegime as context and deterministicStrategySelection as the ranked strategy candidates. Do not invent evidence or claim a pattern unless it appears in the supplied pattern list. The server controls the final setupType label.",
         "Choose the strongest suitable strategy from the supplied candidates. Strategy selection is adaptive; do not force a strategy when the selector says WAIT_FOR_CONFIRMATION.",
         strategy === "SCALP" ? "SCALP preference: favor quicker M15/M5 setups, but use available timeframe disagreement to adjust confidence rather than applying an absolute veto." : "SWING preference: favor D1/H4/H1 context with M30/M15 setup, but do not require perfect alignment; explain conflicts and reduce confidence.",
         "Do not force WAIT solely because timeframes disagree. WAIT when price-action evidence is too weak, data is missing, or the proposed setup cannot be described honestly.",
@@ -229,6 +229,7 @@ export async function POST(request: NextRequest) {
 
     const analysis = JSON.parse(outputText) as ResearchResult;
     analysis.marketRegime = `${regime.summary} Evidence: ${regime.evidence.join(" ")}`;
+    analysis.setupType = strategySelection.selected;
     if (strategySelection.selected === "WAIT_FOR_CONFIRMATION" && analysis.decision !== "WAIT") {
       analysis.confidence = Math.min(analysis.confidence, 55);
       analysis.risks = [...analysis.risks, "No deterministic strategy candidate reached the selection threshold; treat the AI idea as exploratory and wait for stronger price-action evidence."].slice(0,8);
