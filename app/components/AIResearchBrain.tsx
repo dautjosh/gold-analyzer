@@ -11,6 +11,7 @@ import type { MultiTimeframeAnalysis } from "../../lib/multi-timeframe";
 type CandleInput = { time: number; open: number; high: number; low: number; close: number };
 type Props = { instrument: Instrument; timeframe: Timeframe; multiTimeframe: MultiTimeframeAnalysis | null };
 type Result = {
+  setupType: string;
   decision: "BUY" | "SELL" | "WAIT";
   confidence: number;
   entryLow: number; entryHigh: number; stopLoss: number;
