@@ -101,14 +101,10 @@ export async function POST(request: NextRequest) {
     if (latest.time + TIMEFRAME_SECONDS[timeframe] > nowSeconds) {
       return NextResponse.json({ error: "The latest candle is not yet complete. Refresh market data and retry." }, { status: 400 });
     }
-    const requiredIndicators = [
-      indicators.ema20, indicators.ema50, indicators.ema200, indicators.rsi14,
-      indicators.macd, indicators.macdSignal, indicators.macdHistogram, indicators.atr14, indicators.adx14,
-    ];
-    if (requiredIndicators.some((value: unknown) => !finite(value)) ||
-        indicators.rsi14 < 0 || indicators.rsi14 > 100 || !finite(atr) || atr <= 0 ||
+    // ATR is the only required indicator. Direction comes from price action, not EMA/RSI/MACD/ADX.
+    if (!finite(atr) || atr <= 0 ||
         !isRecord(smc) || !isRecord(fibonacci) || !isRecord(confluence)) {
-      return NextResponse.json({ error: "Required market indicators or analysis structures are unavailable." }, { status: 400 });
+      return NextResponse.json({ error: "ATR or required price-action structures are unavailable." }, { status: 400 });
     }
 
     const regime = detectMarketRegime({ candles, indicators });
@@ -137,7 +133,7 @@ export async function POST(request: NextRequest) {
       deterministicMarketRegime: regime,
       constraints: [
         "Use only the supplied completed-candle market evidence. Never invent external prices or news.",
-        "Interpret all indicators together; RSI and MACD are correlated momentum evidence, not independent votes.",
+        "Prioritize market structure, liquidity sweeps, supply/demand zones, Fibonacci reactions and ATR. EMA, RSI, MACD and ADX are not required confirmations.",
         "Consider D1/H4/H1 context, M30/M15 setup and M5 trigger when multi-timeframe data is supplied.",
         "Explain bullish and bearish evidence separately, then identify the exact timeframe disagreement and missing confirmations.",
         "Use deterministicMarketRegime as the authoritative regime classification; do not relabel it based on intuition. Explain its evidence and blocked strategies.",
@@ -145,13 +141,13 @@ export async function POST(request: NextRequest) {
         "If the strategy-specific timeframe conditions are not satisfied, the decision MUST be WAIT and every price field MUST be 0.",
         "Never let a bullish M5 trigger override neutral or bearish higher-timeframe evidence. Never invent a future condition as if it has already happened.",
         "For WAIT, give observable next checks and a clear invalidation condition; do not manufacture entry, stop or targets.",
-        "Return WAIT if evidence is conflicting, stale, incomplete, the deterministic regime is UNCLEAR or TRANSITION, or no defensible setup exists.",
+        "Use the deterministic regime as context, not a hard veto. UNCLEAR or TRANSITION lowers confidence; HIGH_VOLATILITY calls for caution and a retest.",
         "For BUY, entry and stop must be below/around current price as a pullback idea, stopLoss below entry, targets above entry.",
         "For SELL, entry and stop must be above/around current price as a rally idea, stopLoss above entry, targets below entry.",
         "Choose a realistic entry zone near current price, no farther than 2.5 ATR from current price.",
-        "Set targets in increasing reward distance and aim for at least 1.5 reward/risk to TP1.",
+        "Use a default stop distance near 1.5 ATR when it fits the structure. Prefer 2:1 reward/risk to TP1; 1.5:1 may be acceptable when the structure is clear. Explain any compromise.",
         "If decision is WAIT, set all six price fields to 0.",
-        "Confidence is an estimate of evidence quality, not a probability of profit."
+        "Confidence is an estimate of evidence quality, not a probability of profit; never exceed 85."
       ]
     };
 
@@ -160,7 +156,7 @@ export async function POST(request: NextRequest) {
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: process.env.OPENAI_MODEL || "gpt-5.4-mini",
-        instructions: "You are a rigorous multi-timeframe market research analyst. Respect the selected SCALP or SWING strategy and use its separate timeframe rules. For SCALP, prioritize M15 setup and M5 trigger; for SWING, prioritize D1/H4/H1 structure and M30/M15 pullback. Do not apply the scalp M5 trigger requirement to swing trades. First assess data quality and market regime, then compare independent evidence and timeframe alignment. Separate observed facts from conditional scenarios. Explain both bullish and bearish cases, identify missing confirmations and invalidation. Never claim a setup is ready unless the supplied six-timeframe scan is ALIGNED in the same direction. Never fabricate prices, events, volume, news or missing data. Confidence measures evidence quality, never probability of profit. Return only the required structured result.",
+        instructions: "You are a price-action-first market research analyst. Prioritize structure, liquidity, supply/demand, Fibonacci and ATR. EMA/RSI/MACD/ADX are optional context, never separate votes. SCALP focuses on M15/M5 timing; SWING focuses on D1/H4/H1 context and M30/M15 setup, but timeframe disagreement adjusts confidence rather than automatically forcing WAIT. Explain both directions, observed evidence, missing evidence and invalidation. Never fabricate prices, events, volume, news or missing data. Confidence measures evidence quality and is capped at 85, never probability of profit. Return only the required structured result.",
         input: JSON.stringify(prompt),
         text: { format: { type: "json_schema", name: "market_research", strict: true, schema } },
         max_output_tokens: 1200
@@ -230,7 +226,7 @@ export async function POST(request: NextRequest) {
     analysis.marketRegime = `${regime.summary} Evidence: ${regime.evidence.join(" ")}`;
     const numeric = [analysis.entryLow, analysis.entryHigh, analysis.stopLoss, analysis.takeProfit1, analysis.takeProfit2, analysis.takeProfit3];
     if (!["BUY", "SELL", "WAIT"].includes(analysis.decision) ||
-        !Number.isInteger(analysis.confidence) || analysis.confidence < 0 || analysis.confidence > 100 ||
+        !Number.isInteger(analysis.confidence) || analysis.confidence < 0 || analysis.confidence > 85 ||
         !numeric.every((value) => finite(value) && Math.abs(value) < 1e12) ||
         typeof analysis.rationale !== "string" || analysis.rationale.length > 1200 ||
         ![analysis.marketRegime, analysis.timeframeRead, analysis.bullishCase, analysis.bearishCase, analysis.invalidation].every((item) => typeof item === "string" && item.length <= 500) ||
@@ -245,46 +241,25 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "AI result failed output validation." }, { status: 502 });
     }
 
-    const rows = usableMultiTimeframe && Array.isArray(usableMultiTimeframe.rows) ? usableMultiTimeframe.rows : [];
-    const directionAt = (tf: string) => rows.find((row: unknown) => isRecord(row) && row.timeframe === tf)?.direction;
-    const same = (value: unknown, direction: "BULLISH" | "BEARISH") => value === direction;
-    let alignedDirection: "BUY" | "SELL" | "WAIT" = "WAIT";
-    if (usableMultiTimeframe) {
-      for (const direction of ["BULLISH", "BEARISH"] as const) {
-        const macro = ["D1", "H4", "H1"].map(directionAt);
-        const setup = ["M30", "M15"].map(directionAt);
-        const m5 = directionAt("M5");
-        const h1 = directionAt("H1");
-        const m30 = directionAt("M30");
-        const scalpReady = same(directionAt("M15"), direction) && same(m5, direction) &&
-          (!same(m30, direction === "BULLISH" ? "BEARISH" : "BULLISH")) &&
-          (!same(h1, direction === "BULLISH" ? "BEARISH" : "BULLISH"));
-        const macroCount = macro.filter(value => same(value, direction)).length;
-        const macroOpposed = macro.some(value => same(value, direction === "BULLISH" ? "BEARISH" : "BULLISH"));
-        const setupOpposed = setup.some(value => same(value, direction === "BULLISH" ? "BEARISH" : "BULLISH"));
-        const swingReady = macroCount >= 2 && !macroOpposed &&
-          setup.some(value => same(value, direction)) && !setupOpposed;
-        if ((strategy === "SCALP" && scalpReady) || (strategy === "SWING" && swingReady)) {
-          alignedDirection = direction === "BULLISH" ? "BUY" : "SELL";
-          break;
-        }
+    // Multi-timeframe evidence adjusts confidence and context; it is not an absolute veto.
+    if (analysis.confidence > 85) analysis.confidence = 85;
+    if (regime.label === "HIGH_VOLATILITY") {
+      analysis.risks = [...analysis.risks, "Volatility is elevated; avoid chasing and wait for a retest."].slice(0,8);
+    }
+    if (!usableMultiTimeframe) {
+      analysis.missingConfirmations = [...analysis.missingConfirmations, "A fresh multi-timeframe scan was not supplied; confidence is limited to this chart's evidence."].slice(0,8);
+      analysis.confidence = Math.min(analysis.confidence, 65);
+    } else {
+      const rows = usableMultiTimeframe.rows as Array<{timeframe:string;direction:string}>;
+      const proposed = analysis.decision === "BUY" ? "BULLISH" : analysis.decision === "SELL" ? "BEARISH" : "NEUTRAL";
+      const opposite = rows.some(row => row.direction === (proposed === "BULLISH" ? "BEARISH" : "BULLISH"));
+      const aligned = rows.filter(row => row.direction === proposed).length;
+      if (opposite) {
+        analysis.risks = [...analysis.risks, "Some timeframes oppose the proposed direction; reduce size or wait for clearer alignment."].slice(0,8);
+        analysis.confidence = Math.min(analysis.confidence, 60);
+      } else if (aligned >= 3) {
+        analysis.confidence = Math.min(85, analysis.confidence + 5);
       }
-    }
-    const regimeBlocksDirectionalEntry = ["HIGH_VOLATILITY", "TRANSITION", "UNCLEAR"].includes(regime.label);
-    if (analysis.decision !== "WAIT" && regimeBlocksDirectionalEntry) {
-      analysis.decision = "WAIT";
-      analysis.entryLow = analysis.entryHigh = analysis.stopLoss = 0;
-      analysis.takeProfit1 = analysis.takeProfit2 = analysis.takeProfit3 = 0;
-      analysis.risks = [...analysis.risks, `Deterministic regime filter (${regime.label}) blocks a directional entry.`].slice(0, 8);
-      analysis.missingConfirmations = [...analysis.missingConfirmations, ...regime.blockedReasons].slice(0, 8);
-      analysis.rationale = `WAIT: deterministic market-regime filter classified conditions as ${regime.label}. No trade levels are authorized.`;
-    }
-
-    if (analysis.decision !== "WAIT" && analysis.decision !== alignedDirection) {
-      analysis.decision = "WAIT";
-      analysis.risks = [...analysis.risks, `The ${strategy.toLowerCase()}-specific timeframe conditions do not confirm this proposed direction; trade levels are blocked.`];
-      analysis.missingConfirmations = [...analysis.missingConfirmations, strategy === "SCALP" ? "Wait for M15 setup and M5 trigger to agree, with no opposing M30/H1 direction." : "Wait for at least two of D1/H4/H1 and at least one of M30/M15 to agree, with no opposing confirmed direction."];
-      analysis.rationale = `The AI identified a possible direction, but the ${strategy.toLowerCase()} timeframe safety rules do not confirm it. WAIT; no trade levels are issued.`;
     }
 
     if (analysis.decision === "WAIT") {
