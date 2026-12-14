@@ -18,7 +18,7 @@ type Result = {
   entryLow: number; entryHigh: number; stopLoss: number;
   takeProfit1: number; takeProfit2: number; takeProfit3: number;
   marketRegime: string; timeframeRead: string; bullishCase: string; bearishCase: string;
-  rationale: string; confirmations: string[]; missingConfirmations: string[]; invalidation: string; nextChecks: string[]; risks: string[];
+  rationale: string; confirmations: string[]; missingConfirmations: string[]; invalidation: string; nextChecks: string[]; risks: string[]; source?: "RULE_BASED_FALLBACK";
 };
 const card: React.CSSProperties = { background: "#151b27", border: "1px solid #293346", borderRadius: 12, padding: 14 };
 const muted: React.CSSProperties = { color: "#929db0", fontSize: 12 };
