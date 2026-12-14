@@ -1,18 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { detectMarketRegime } from "../../../../lib/market-regime";
+import { selectAdaptiveStrategy } from "../../../../lib/strategy-selector";
+import type { SMCAnalysis } from "../../../../lib/smc";
+import type { FibonacciAnalysis } from "../../../../lib/fibonacci";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type CandleInput = { time: number; open: number; high: number; low: number; close: number };
 type OpenAIResponse = { output_text?: string; output?: Array<{ content?: Array<{ type: string; text?: string }> }> };
-type ResearchResult = { decision: "BUY" | "SELL" | "WAIT"; confidence: number; strategy: "SCALP" | "SWING"; entryLow: number; entryHigh: number; stopLoss: number; takeProfit1: number; takeProfit2: number; takeProfit3: number; marketRegime: string; timeframeRead: string; bullishCase: string; bearishCase: string; rationale: string; confirmations: string[]; missingConfirmations: string[]; invalidation: string; nextChecks: string[]; risks: string[] };
+type ResearchResult = { setupType: string; decision: "BUY" | "SELL" | "WAIT"; confidence: number; strategy: "SCALP" | "SWING"; entryLow: number; entryHigh: number; stopLoss: number; takeProfit1: number; takeProfit2: number; takeProfit3: number; marketRegime: string; timeframeRead: string; bullishCase: string; bearishCase: string; rationale: string; confirmations: string[]; missingConfirmations: string[]; invalidation: string; nextChecks: string[]; risks: string[] };
 const requestHistory = new Map<string, number[]>();
 
 const schema = {
   type: "object",
   additionalProperties: false,
   properties: {
+    setupType: { type: "string" },
     decision: { type: "string", enum: ["BUY", "SELL", "WAIT"] },
     confidence: { type: "integer", minimum: 0, maximum: 100 },
     entryLow: { type: "number" },
@@ -32,7 +36,7 @@ const schema = {
     nextChecks: { type: "array", items: { type: "string" } },
     risks: { type: "array", items: { type: "string" } }
   },
-  required: ["decision", "confidence", "entryLow", "entryHigh", "stopLoss", "takeProfit1", "takeProfit2", "takeProfit3", "marketRegime", "timeframeRead", "bullishCase", "bearishCase", "rationale", "confirmations", "missingConfirmations", "invalidation", "nextChecks", "risks"]
+  required: ["setupType", "decision", "confidence", "entryLow", "entryHigh", "stopLoss", "takeProfit1", "takeProfit2", "takeProfit3", "marketRegime", "timeframeRead", "bullishCase", "bearishCase", "rationale", "confirmations", "missingConfirmations", "invalidation", "nextChecks", "risks"]
 } as const;
 
 function finite(value: unknown): value is number {
@@ -108,6 +112,9 @@ export async function POST(request: NextRequest) {
     }
 
     const regime = detectMarketRegime({ candles, indicators });
+    const smcData = smc as unknown as SMCAnalysis;
+    const fibonacciData = fibonacci as unknown as FibonacciAnalysis;
+    const strategySelection = selectAdaptiveStrategy({ candles, atr, smc: smcData, fibonacci: fibonacciData, regime: regime.label, maxSignalAgeSeconds: TIMEFRAME_SECONDS[timeframe] * 6 });
 
     // Never let an old or partial scan masquerade as current multi-timeframe confirmation.
     const mtfRows = isRecord(multiTimeframe) && Array.isArray(multiTimeframe.rows)
@@ -131,14 +138,16 @@ export async function POST(request: NextRequest) {
       indicators, smartMoney: smc, fibonacci, confluence,
       multiTimeframe: usableMultiTimeframe,
       deterministicMarketRegime: regime,
+      deterministicStrategySelection: strategySelection,
       constraints: [
         "Use only the supplied completed-candle market evidence. Never invent external prices or news.",
         "Prioritize market structure, liquidity sweeps, supply/demand zones, Fibonacci reactions and ATR. EMA, RSI, MACD and ADX are not required confirmations.",
         "Consider D1/H4/H1 context, M30/M15 setup and M5 trigger when multi-timeframe data is supplied.",
         "Explain bullish and bearish evidence separately, then identify the exact timeframe disagreement and missing confirmations.",
-        "Use deterministicMarketRegime as the authoritative regime classification; do not relabel it based on intuition. Explain its evidence and blocked strategies.",
-        strategy === "SCALP" ? "SCALP mode: use M15 for setup and M5 for trigger. Both must confirm the same direction. M30 and H1 must not show an opposing confirmed direction. D1/H4 are context, not mandatory directional votes. Build a tighter pullback/retest entry zone; if the scan lacks these conditions, WAIT." : "SWING mode: at least two of D1/H4/H1 must confirm the same direction with no opposing confirmed macro direction. At least one of M30/M15 must confirm that direction and neither may oppose it. M5 is not required for a swing entry. Build a wider structural pullback entry zone; if the scan lacks these conditions, WAIT.",
-        "If the strategy-specific timeframe conditions are not satisfied, the decision MUST be WAIT and every price field MUST be 0.",
+        "Use deterministicMarketRegime as context and deterministicStrategySelection as the ranked strategy candidates. Do not invent evidence or claim a pattern unless it appears in the supplied pattern list. The server controls the final setupType label.",
+        "Choose the strongest suitable strategy from the supplied candidates. Strategy selection is adaptive; do not force a strategy when the selector says WAIT_FOR_CONFIRMATION.",
+        strategy === "SCALP" ? "SCALP preference: favor quicker M15/M5 setups, but use available timeframe disagreement to adjust confidence rather than applying an absolute veto." : "SWING preference: favor D1/H4/H1 context with M30/M15 setup, but do not require perfect alignment; explain conflicts and reduce confidence.",
+        "Do not force WAIT solely because timeframes disagree. WAIT when price-action evidence is too weak, data is missing, or the proposed setup cannot be described honestly.",
         "Never let a bullish M5 trigger override neutral or bearish higher-timeframe evidence. Never invent a future condition as if it has already happened.",
         "For WAIT, give observable next checks and a clear invalidation condition; do not manufacture entry, stop or targets.",
         "Use the deterministic regime as context, not a hard veto. UNCLEAR or TRANSITION lowers confidence; HIGH_VOLATILITY calls for caution and a retest.",
@@ -156,7 +165,7 @@ export async function POST(request: NextRequest) {
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: process.env.OPENAI_MODEL || "gpt-5.4-mini",
-        instructions: "You are a price-action-first market research analyst. Prioritize structure, liquidity, supply/demand, Fibonacci and ATR. EMA/RSI/MACD/ADX are optional context, never separate votes. SCALP focuses on M15/M5 timing; SWING focuses on D1/H4/H1 context and M30/M15 setup, but timeframe disagreement adjusts confidence rather than automatically forcing WAIT. Explain both directions, observed evidence, missing evidence and invalidation. Never fabricate prices, events, volume, news or missing data. Confidence measures evidence quality and is capped at 85, never probability of profit. Return only the required structured result.",
+        instructions: "You are a price-action-first market research analyst. Prioritize structure, liquidity, supply/demand, Fibonacci, ATR and the supplied adaptive strategy candidates and detected candle patterns. EMA/RSI/MACD/ADX are optional context, never separate votes. SCALP focuses on M15/M5 timing; SWING focuses on D1/H4/H1 context and M30/M15 setup, but timeframe disagreement adjusts confidence rather than automatically forcing WAIT. Explain both directions, observed evidence, missing evidence and invalidation. Never fabricate prices, events, volume, news or missing data. Confidence measures evidence quality and is capped at 85, never probability of profit. Return only the required structured result.",
         input: JSON.stringify(prompt),
         text: { format: { type: "json_schema", name: "market_research", strict: true, schema } },
         max_output_tokens: 1200
@@ -224,11 +233,19 @@ export async function POST(request: NextRequest) {
 
     const analysis = JSON.parse(outputText) as ResearchResult;
     analysis.marketRegime = `${regime.summary} Evidence: ${regime.evidence.join(" ")}`;
+    analysis.setupType = strategySelection.selected;
+    if (strategySelection.selected === "WAIT_FOR_CONFIRMATION" && analysis.decision !== "WAIT") {
+      analysis.confidence = Math.min(analysis.confidence, 55);
+      analysis.risks = [...analysis.risks, "No deterministic strategy candidate reached the selection threshold; treat the AI idea as exploratory and wait for stronger price-action evidence."].slice(0,8);
+    }
+    if (strategySelection.selected !== "WAIT_FOR_CONFIRMATION" && analysis.setupType.trim().length === 0) {
+      analysis.setupType = strategySelection.selected;
+    }
     const numeric = [analysis.entryLow, analysis.entryHigh, analysis.stopLoss, analysis.takeProfit1, analysis.takeProfit2, analysis.takeProfit3];
     if (!["BUY", "SELL", "WAIT"].includes(analysis.decision) ||
         !Number.isInteger(analysis.confidence) || analysis.confidence < 0 || analysis.confidence > 85 ||
         !numeric.every((value) => finite(value) && Math.abs(value) < 1e12) ||
-        typeof analysis.rationale !== "string" || analysis.rationale.length > 1200 ||
+        typeof analysis.setupType !== "string" || analysis.setupType.length > 80 || typeof analysis.rationale !== "string" || analysis.rationale.length > 1200 ||
         ![analysis.marketRegime, analysis.timeframeRead, analysis.bullishCase, analysis.bearishCase, analysis.invalidation].every((item) => typeof item === "string" && item.length <= 500) ||
         !Array.isArray(analysis.confirmations) || analysis.confirmations.length > 8 ||
         !analysis.confirmations.every((item) => typeof item === "string" && item.length <= 240) ||

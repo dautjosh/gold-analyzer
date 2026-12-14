@@ -6,17 +6,19 @@ import { calculateIndicators } from "../../lib/indicators";
 import { analyzeSMC } from "../../lib/smc";
 import { analyzeFibonacci } from "../../lib/fibonacci";
 import { analyzeConfluence } from "../../lib/confluence";
+import { buildFallbackResearch } from "../../lib/deterministic-fallback";
 import type { MultiTimeframeAnalysis } from "../../lib/multi-timeframe";
 
 type CandleInput = { time: number; open: number; high: number; low: number; close: number };
 type Props = { instrument: Instrument; timeframe: Timeframe; multiTimeframe: MultiTimeframeAnalysis | null };
 type Result = {
+  setupType: string;
   decision: "BUY" | "SELL" | "WAIT";
   confidence: number;
   entryLow: number; entryHigh: number; stopLoss: number;
   takeProfit1: number; takeProfit2: number; takeProfit3: number;
   marketRegime: string; timeframeRead: string; bullishCase: string; bearishCase: string;
-  rationale: string; confirmations: string[]; missingConfirmations: string[]; invalidation: string; nextChecks: string[]; risks: string[];
+  rationale: string; confirmations: string[]; missingConfirmations: string[]; invalidation: string; nextChecks: string[]; risks: string[]; source?: "RULE_BASED_FALLBACK";
 };
 const card: React.CSSProperties = { background: "#151b27", border: "1px solid #293346", borderRadius: 12, padding: 14 };
 const muted: React.CSSProperties = { color: "#929db0", fontSize: 12 };
@@ -51,6 +53,17 @@ export default function AIResearchBrain({ instrument, timeframe, multiTimeframe 
         body: JSON.stringify({ instrument, timeframe, strategy, candles: closed.slice(-120), indicators, smc, fibonacci, confluence, multiTimeframe })
       });
       const payload = await ai.json();
+      if (ai.status === 402 && payload.code === "INSUFFICIENT_API_CREDITS") {
+        const fallback = buildFallbackResearch({
+          candles: closed, indicators, smc, fibonacci, strategy,
+          regime: "Regime read from completed candles; AI unavailable",
+          maxSignalAgeSeconds: seconds[timeframe] * 6,
+        });
+        setResult(fallback);
+        setError("OpenAI credits are exhausted. Showing the local rule-based fallback instead; no AI forecast was generated.");
+        setRanAt(new Date().toLocaleString());
+        return;
+      }
       if (!ai.ok || !payload.success) throw new Error(payload.error || "AI research failed.");
       setResult(payload.analysis); setRanAt(new Date().toLocaleString());
     } catch (e) {
@@ -64,18 +77,19 @@ export default function AIResearchBrain({ instrument, timeframe, multiTimeframe 
   return (
     <section style={{ ...card, borderLeft: "3px solid #8b9cf6", color: "#f3f4f6" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-        <div><h3 style={{ margin: 0, fontSize: 18 }}>AI RESEARCH BRAIN</h3><p style={muted}>OpenAI analysis · completed candles · no trade execution</p></div>
+        <div><h3 style={{ margin: 0, fontSize: 18 }}>AI RESEARCH BRAIN</h3><p style={muted}>OpenAI analysis with local fallback · completed candles · no trade execution</p></div>
         <button onClick={() => void runResearch()} disabled={busy} style={{ padding: "10px 14px", border: 0, borderRadius: 8, background: "#a5b4fc", color: "#111827", fontWeight: 700, opacity: busy ? 0.6 : 1 }}>
           {busy ? "Researching..." : "Run AI Research"}
         </button>
       </div>
       <div style={{ display: "flex", gap: 8, margin: "12px 0" }}><button type="button" onClick={() => { setStrategy("SCALP"); setResult(null); }} aria-pressed={strategy === "SCALP"} style={{ padding: "9px 13px", borderRadius: 8, border: "1px solid #59627a", background: strategy === "SCALP" ? "#a5b4fc" : "#202838", color: strategy === "SCALP" ? "#111827" : "#e5e7eb", fontWeight: 700 }}>SCALPER ENTRY</button><button type="button" onClick={() => { setStrategy("SWING"); setResult(null); }} aria-pressed={strategy === "SWING"} style={{ padding: "9px 13px", borderRadius: 8, border: "1px solid #59627a", background: strategy === "SWING" ? "#a5b4fc" : "#202838", color: strategy === "SWING" ? "#111827" : "#e5e7eb", fontWeight: 700 }}>SWING ENTRY</button></div>
       <p style={muted}>{strategy === "SCALP" ? "Scalping: M15 setup + M5 trigger; M30/H1 must not oppose. Tighter entry and risk zones." : "Swing: D1/H4/H1 structure + M30/M15 setup; M5 trigger is not required. Wider structural pullback zones."}</p>
-      <p style={muted}>Reads market structure, liquidity, supply/demand, Fibonacci and ATR. Timeframe context adjusts confidence; no single indicator controls the decision. Analysis only; no trade execution.</p>
+      <p style={muted}>Reads market structure, liquidity, supply/demand, Fibonacci and ATR. The engine ranks trend pullbacks, sweep reversals, breakout retests, range reversals and volatility expansions; chart patterns are supporting evidence, not standalone signals. Analysis only; no trade execution.</p>
       {error && <p role="alert" style={{ color: "#ffb4bd" }}>{error}</p>}
       {result && <>
+        {result.source === "RULE_BASED_FALLBACK" && <p style={{ ...muted, color: "#fbbf24" }}>RULE-BASED FALLBACK · not AI-generated · not independently backtested</p>}
         <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12, margin: "14px 0" }}>
-          <strong style={{ color: decisionColor, fontSize: 25 }}>{result.decision}</strong>
+          <strong style={{ color: decisionColor, fontSize: 25 }}>{result.decision}</strong>\n          <span style={muted}>Strategy: {result.setupType.replaceAll("_", " ")}</span>
           <span style={muted}>Evidence confidence: {result.confidence}% · not probability of profit</span>
         </div>
         {result.decision !== "WAIT" && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(120px,1fr))", gap: 8 }}>
