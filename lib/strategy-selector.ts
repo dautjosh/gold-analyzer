@@ -14,7 +14,7 @@ export function detectPricePatterns(c:Candle[],atr:number):PatternEvidence[]{
  if(p.close<p.open&&x.close>x.open&&x.open<=p.close&&x.close>=p.open)add("BULLISH_ENGULFING","BULLISH","MODERATE","Completed bullish body engulfs the previous bearish body.");
  if(p.close>p.open&&x.close<x.open&&x.open>=p.close&&x.close<=p.open)add("BEARISH_ENGULFING","BEARISH","Completed bearish body engulfs the previous bullish body.");
  const lw=Math.min(x.open,x.close)-x.low,uw=x.high-Math.max(x.open,x.close);
- if(lw>=Math.max(b,atr*.12)*1.8&&x.close>x.open&&x.close>=x.low+r*.65)add("BULLISH_PIN_BAR","BULLISH","Long lower wick and bullish close; confirmation still required.","LOW");
+ if(lw>=Math.max(b,atr*.12)*1.8&&x.close>x.open&&x.close>=x.low+r*.65)add("BULLISH_PIN_BAR","BULLISH","LOW","Long lower wick and bullish close; confirmation still required.");
  if(uw>=Math.max(b,atr*.12)*1.8&&x.close<x.open&&x.close<=x.low+r*.35)add("BEARISH_PIN_BAR","BEARISH","Long upper wick and bearish close; confirmation still required.");
  }
  if(x.high<p.high&&x.low>p.low)add("INSIDE_BAR","NEUTRAL","LOW","Candle is inside the previous candle; wait for a break.");
