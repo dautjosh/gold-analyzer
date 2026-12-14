@@ -26,14 +26,14 @@ export function detectPricePatterns(c:Candle[],atr:number):PatternEvidence[]{
  if(ls.length===2&&Math.abs(ls[0]-ls[1])<=atr*.25&&x.close>ls[0]+atr*.2)add("DOUBLE_BOTTOM","BULLISH","LOW","Possible double bottom; neckline confirmation required.");
  return out.slice(0,8);
 }
-export function selectAdaptiveStrategy(i:{candles:Candle[];atr:number;smc:SMCAnalysis;fibonacci:FibonacciAnalysis;regime:string}):StrategySelection{
- const {candles,atr,smc,fibonacci,regime}=i,empty=(s:string):StrategySelection=>({selected:"WAIT_FOR_CONFIRMATION",candidates:[],patterns:[],regime,explanation:s});
+export function selectAdaptiveStrategy(i:{candles:Candle[];atr:number;smc:SMCAnalysis;fibonacci:FibonacciAnalysis;regime:string;maxSignalAgeSeconds?:number}):StrategySelection{
+ const {candles,atr,smc,fibonacci,regime}=i,maxAge=i.maxSignalAgeSeconds??21600,empty=(s:string):StrategySelection=>({selected:"WAIT_FOR_CONFIRMATION",candidates:[],patterns:[],regime,explanation:s});
  if(!Array.isArray(candles)||candles.length<50||!candles.slice(-50).every(valid)||!Number.isFinite(atr)||atr<=0||smc.status!=="READY")return empty("Insufficient valid candles, ATR or structure data.");
  const x=candles.at(-1)!,patterns=detectPricePatterns(candles,atr),sweep=smc.liquiditySweeps.at(-1);
- const freshSweep=!!sweep&&x.time>=sweep.time&&x.time-sweep.time<=60*60*24*30;
+ const freshSweep=!!sweep&&x.time>=sweep.time&&x.time-sweep.time<=maxAge;
  const zones=[...smc.orderBlocks.filter(z=>!z.mitigated),...smc.fairValueGaps.filter(z=>!z.mitigated)];
  const near=zones.some(z=>x.close>=("low"in z?z.low:z.bottom)-atr*.35&&x.close<=("high"in z?z.high:z.top)+atr*.35);
- const structure=smc.structure.at(-1),freshStructure=!!structure&&x.time>=structure.time&&x.time-structure.time<=60*60*24*30;
+ const structure=smc.structure.at(-1),freshStructure=!!structure&&x.time>=structure.time&&x.time-structure.time<=maxAge;
  const c:Array<{name:StrategyName;score:number;reasons:string[]}>=[],add=(name:StrategyName,score:number,...reasons:string[])=>c.push({name,score,reasons});
  if(freshStructure&&structure&&near&&structure.direction===smc.trend)add("TREND_PULLBACK",65,"Recent structure break agrees with swing trend.","Price is near an active order block or fair-value gap.");
  if(freshSweep&&sweep&&patterns.some(p=>p.direction===sweep.direction))add("LIQUIDITY_SWEEP_REVERSAL",75,"Liquidity sweep has same-direction candle confirmation.");
