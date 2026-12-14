@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { detectMarketRegime } from "../../../../lib/market-regime";
 import { selectAdaptiveStrategy } from "../../../../lib/strategy-selector";
+import type { SMCAnalysis } from "../../../../lib/smc";
+import type { FibonacciAnalysis } from "../../../../lib/fibonacci";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -110,7 +112,9 @@ export async function POST(request: NextRequest) {
     }
 
     const regime = detectMarketRegime({ candles, indicators });
-    const strategySelection = selectAdaptiveStrategy({ candles, atr, smc, fibonacci, regime: regime.label, maxSignalAgeSeconds: TIMEFRAME_SECONDS[timeframe] * 6 });
+    const smcData = smc as unknown as SMCAnalysis;
+    const fibonacciData = fibonacci as unknown as FibonacciAnalysis;
+    const strategySelection = selectAdaptiveStrategy({ candles, atr, smc: smcData, fibonacci: fibonacciData, regime: regime.label, maxSignalAgeSeconds: TIMEFRAME_SECONDS[timeframe] * 6 });
 
     // Never let an old or partial scan masquerade as current multi-timeframe confirmation.
     const mtfRows = isRecord(multiTimeframe) && Array.isArray(multiTimeframe.rows)
