@@ -21,7 +21,7 @@ export type IndicatorResult = {
   status: "READY" | "INSUFFICIENT_DATA";
 };
 
-const MIN_CANDLES = 200;
+const MIN_CANDLES = 50;
 const PERIOD = 14;
 
 function emptyResult(): IndicatorResult {
@@ -302,13 +302,9 @@ export function calculateIndicators(
   };
 
   // Do not report READY if a required calculation failed.
-  if (
-    Object.entries(results).some(
-      ([key, value]) =>
-        key !== "status" &&
-        (typeof value !== "number" || !Number.isFinite(value))
-    )
-  ) {
+  // ATR is the only required numeric indicator for the price-action engine.
+  // Legacy EMA/RSI/MACD/ADX values remain optional for compatibility with older UI panels.
+  if (typeof results.atr14 !== "number" || !Number.isFinite(results.atr14) || results.atr14 <= 0) {
     return emptyResult();
   }
 
