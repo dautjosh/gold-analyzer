@@ -227,7 +227,7 @@ export async function POST(request: NextRequest) {
     if (!outputText) return NextResponse.json({ error: "AI returned no usable research result." }, { status: 502 });
 
     const analysis = JSON.parse(outputText) as ResearchResult;
-    analysis.marketRegime = regime.summary;
+    analysis.marketRegime = `${regime.summary} Evidence: ${regime.evidence.join(" ")}`;
     const numeric = [analysis.entryLow, analysis.entryHigh, analysis.stopLoss, analysis.takeProfit1, analysis.takeProfit2, analysis.takeProfit3];
     if (!["BUY", "SELL", "WAIT"].includes(analysis.decision) ||
         !Number.isInteger(analysis.confidence) || analysis.confidence < 0 || analysis.confidence > 100 ||
@@ -270,6 +270,16 @@ export async function POST(request: NextRequest) {
         }
       }
     }
+    const regimeBlocksDirectionalEntry = ["HIGH_VOLATILITY", "TRANSITION", "UNCLEAR"].includes(regime.label);
+    if (analysis.decision !== "WAIT" && regimeBlocksDirectionalEntry) {
+      analysis.decision = "WAIT";
+      analysis.entryLow = analysis.entryHigh = analysis.stopLoss = 0;
+      analysis.takeProfit1 = analysis.takeProfit2 = analysis.takeProfit3 = 0;
+      analysis.risks = [...analysis.risks, `Deterministic regime filter (${regime.label}) blocks a directional entry.`].slice(0, 8);
+      analysis.missingConfirmations = [...analysis.missingConfirmations, ...regime.blockedReasons].slice(0, 8);
+      analysis.rationale = `WAIT: deterministic market-regime filter classified conditions as ${regime.label}. No trade levels are authorized.`;
+    }
+
     if (analysis.decision !== "WAIT" && analysis.decision !== alignedDirection) {
       analysis.decision = "WAIT";
       analysis.risks = [...analysis.risks, `The ${strategy.toLowerCase()}-specific timeframe conditions do not confirm this proposed direction; trade levels are blocked.`];
