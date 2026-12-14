@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { detectMarketRegime } from "@/lib/market-regime";
+import { detectMarketRegime } from "../../../../lib/market-regime";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
