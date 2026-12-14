@@ -12,7 +12,7 @@ export function detectPricePatterns(c:Candle[],atr:number):PatternEvidence[]{
  const add=(name:string,direction:"BULLISH"|"BEARISH"|"NEUTRAL",confidence:"LOW"|"MODERATE",detail:string)=>out.push({name,direction,confidence,detail,time:x.time});
  if(r>0){
  if(p.close<p.open&&x.close>x.open&&x.open<=p.close&&x.close>=p.open)add("BULLISH_ENGULFING","BULLISH","MODERATE","Completed bullish body engulfs the previous bearish body.");
- if(p.close>p.open&&x.close<x.open&&x.open>=p.close&&x.close<=p.open)add("BEARISH_ENGULFING","BEARISH","Completed bearish body engulfs the previous bullish body.");
+ if(p.close>p.open&&x.close<x.open&&x.open>=p.close&&x.close<=p.open)add("BEARISH_ENGULFING","BEARISH","MODERATE","Completed bearish body engulfs the previous bullish body.");
  const lw=Math.min(x.open,x.close)-x.low,uw=x.high-Math.max(x.open,x.close);
  if(lw>=Math.max(b,atr*.12)*1.8&&x.close>x.open&&x.close>=x.low+r*.65)add("BULLISH_PIN_BAR","BULLISH","LOW","Long lower wick and bullish close; confirmation still required.");
  if(uw>=Math.max(b,atr*.12)*1.8&&x.close<x.open&&x.close<=x.low+r*.35)add("BEARISH_PIN_BAR","BEARISH","Long upper wick and bearish close; confirmation still required.");
