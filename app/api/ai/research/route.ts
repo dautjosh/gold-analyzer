@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { detectMarketRegime } from "@/lib/market-regime";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -110,6 +111,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Required market indicators or analysis structures are unavailable." }, { status: 400 });
     }
 
+    const regime = detectMarketRegime({ candles, indicators });
+
     // Never let an old or partial scan masquerade as current multi-timeframe confirmation.
     const mtfRows = isRecord(multiTimeframe) && Array.isArray(multiTimeframe.rows)
       ? multiTimeframe.rows : [];
@@ -131,17 +134,18 @@ export async function POST(request: NextRequest) {
       candles: candles.slice(-80),
       indicators, smartMoney: smc, fibonacci, confluence,
       multiTimeframe: usableMultiTimeframe,
+      deterministicMarketRegime: regime,
       constraints: [
         "Use only the supplied completed-candle market evidence. Never invent external prices or news.",
         "Interpret all indicators together; RSI and MACD are correlated momentum evidence, not independent votes.",
         "Consider D1/H4/H1 context, M30/M15 setup and M5 trigger when multi-timeframe data is supplied.",
         "Explain bullish and bearish evidence separately, then identify the exact timeframe disagreement and missing confirmations.",
-        "Distinguish market regime (trend, range, transition or unclear) from directional bias and from an actionable entry.",
+        "Use deterministicMarketRegime as the authoritative regime classification; do not relabel it based on intuition. Explain its evidence and blocked strategies.",
         strategy === "SCALP" ? "SCALP mode: use M15 for setup and M5 for trigger. Both must confirm the same direction. M30 and H1 must not show an opposing confirmed direction. D1/H4 are context, not mandatory directional votes. Build a tighter pullback/retest entry zone; if the scan lacks these conditions, WAIT." : "SWING mode: at least two of D1/H4/H1 must confirm the same direction with no opposing confirmed macro direction. At least one of M30/M15 must confirm that direction and neither may oppose it. M5 is not required for a swing entry. Build a wider structural pullback entry zone; if the scan lacks these conditions, WAIT.",
         "If the strategy-specific timeframe conditions are not satisfied, the decision MUST be WAIT and every price field MUST be 0.",
         "Never let a bullish M5 trigger override neutral or bearish higher-timeframe evidence. Never invent a future condition as if it has already happened.",
         "For WAIT, give observable next checks and a clear invalidation condition; do not manufacture entry, stop or targets.",
-        "Return WAIT if evidence is conflicting, stale, incomplete, or no defensible setup exists.",
+        "Return WAIT if evidence is conflicting, stale, incomplete, the deterministic regime is UNCLEAR or TRANSITION, or no defensible setup exists.",
         "For BUY, entry and stop must be below/around current price as a pullback idea, stopLoss below entry, targets above entry.",
         "For SELL, entry and stop must be above/around current price as a rally idea, stopLoss above entry, targets below entry.",
         "Choose a realistic entry zone near current price, no farther than 2.5 ATR from current price.",
@@ -223,6 +227,7 @@ export async function POST(request: NextRequest) {
     if (!outputText) return NextResponse.json({ error: "AI returned no usable research result." }, { status: 502 });
 
     const analysis = JSON.parse(outputText) as ResearchResult;
+    analysis.marketRegime = regime.summary;
     const numeric = [analysis.entryLow, analysis.entryHigh, analysis.stopLoss, analysis.takeProfit1, analysis.takeProfit2, analysis.takeProfit3];
     if (!["BUY", "SELL", "WAIT"].includes(analysis.decision) ||
         !Number.isInteger(analysis.confidence) || analysis.confidence < 0 || analysis.confidence > 100 ||
