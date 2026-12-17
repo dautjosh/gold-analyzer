@@ -47,7 +47,7 @@ def detect_patterns(df: pd.DataFrame) -> list[dict]:
         elif b.close < recent.low.min():
             patterns.append({"name": "Completed range breakdown", "direction": "BEARISH", "strength": "Moderate"})
     q = df.iloc[-60:-3].reset_index(drop=True)
-    if len(q) >= 10 and pd.notna(df.iloc[-1].atr):
+    if len(q) >= 10 and "atr" in df.columns and pd.notna(df.iloc[-1].atr):
         atr = float(df.iloc[-1].atr)
         troughs = [(i,float(q.low.iloc[i])) for i in range(1,len(q)-1) if q.low.iloc[i] <= q.low.iloc[i-1] and q.low.iloc[i] <= q.low.iloc[i+1]]
         peaks = [(i,float(q.high.iloc[i])) for i in range(1,len(q)-1) if q.high.iloc[i] >= q.high.iloc[i-1] and q.high.iloc[i] >= q.high.iloc[i+1]]
