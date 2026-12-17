@@ -63,7 +63,7 @@ def detect_patterns(df: pd.DataFrame) -> list[dict]:
                 neckline=float(q.low.iloc[p1[0]:p2[0]+1].min())
                 if b.close<neckline-atr*.05:
                     patterns.append({"name":"Confirmed double top","direction":"BEARISH","strength":"Moderate"})
-    return patterns}
+    return patterns
 
 
 def analyze(df: pd.DataFrame, mode: str = "SCALP") -> dict:
