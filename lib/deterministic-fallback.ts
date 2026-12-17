@@ -132,8 +132,8 @@ export function buildFallbackResearch(input: {
   const entryHigh = entryMid + atr * 0.08;
   const risk = atr * 1.5;
   const stopLoss = decision === "BUY" ? entryMid - risk : entryMid + risk;
-  const direction = decision === "BUY" ? 1 : -1;
-  const targets = [1.5, 2.25, 3].map(r => entryMid + direction * risk * r);
+  const directionSign = decision === "BUY" ? 1 : -1;
+  const targets = [1.5, 2.25, 3].map(r => entryMid + directionSign * risk * r);
   const round = (n: number) => Number(n.toFixed(2));
   const priceText = (n: number) => round(n).toFixed(2);
   return {
