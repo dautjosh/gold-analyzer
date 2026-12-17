@@ -2,6 +2,7 @@ import type { Candle, IndicatorResult } from "./indicators";
 import { selectAdaptiveStrategy } from "./strategy-selector";
 import type { SMCAnalysis } from "./smc";
 import type { FibonacciAnalysis } from "./fibonacci";
+import type { MultiTimeframeAnalysis } from "./multi-timeframe";
 
 export type FallbackResearch = {
   setupType: string;
@@ -35,6 +36,8 @@ export function buildFallbackResearch(input: {
   strategy: "SCALP" | "SWING";
   regime: string;
   maxSignalAgeSeconds?: number;
+  multiTimeframe?: MultiTimeframeAnalysis | null;
+  nowMs?: number;
 }): FallbackResearch {
   const { candles, indicators, smc, fibonacci, strategy, regime } = input;
   const latest = candles.at(-1);
@@ -64,6 +67,19 @@ export function buildFallbackResearch(input: {
     return { ...empty(selection.explanation), setupType: selection.selected };
   }
 
+  const mtf = input.multiTimeframe;
+  const nowMs = input.nowMs ?? Date.now();
+  const rows = mtf?.rows ?? [];
+  const required = ["D1", "H4", "H1", "M30", "M15", "M5"];
+  const freshMtf = !!mtf && mtf.status === "READY" &&
+    Number.isFinite(mtf.generatedAt) && nowMs >= mtf.generatedAt &&
+    nowMs - mtf.generatedAt <= 120_000 &&
+    rows.length === 6 && new Set(rows.map(row => row.timeframe)).size === 6 &&
+    required.every(tf => rows.some(row => row.timeframe === tf));
+  if (!freshMtf) {
+    return { ...empty("A fresh, complete multi-timeframe scan is missing. The local fallback will not issue a directional setup from one chart alone."), missingConfirmations: ["Fresh D1/H4/H1, M30/M15 and M5 readings are required for a local fallback entry."], timeframeRead: "Multi-timeframe confirmation unavailable; WAIT is the safe default." };
+  }
+
   const current = latest.close;
   const recentPatterns = selection.patterns;
   const latestSweep = smc.liquiditySweeps.at(-1);
@@ -84,11 +100,30 @@ export function buildFallbackResearch(input: {
     return { ...empty("The strategy selector found a candidate, but independent directional evidence is mixed or too weak. Wait for confirmation."), setupType: selection.selected };
   }
 
+  const direction = decision === "BUY" ? "BULLISH" : "BEARISH";
+  const macroRows = rows.filter(row => row.role === "MACRO");
+  const setupRows = rows.filter(row => row.role === "SETUP");
+  const macroAgree = macroRows.filter(row => row.direction === direction).length;
+  const setupAgree = setupRows.filter(row => row.direction === direction).length;
+  const macroOpposes = macroRows.some(row => row.direction !== "NEUTRAL" && row.direction !== direction);
+  const trigger = rows.find(row => row.timeframe === "M5");
+  const triggerAgrees = trigger?.direction === direction;
+  const timeframeConfirmed = strategy === "SCALP"
+    ? macroAgree >= 1 && setupAgree >= 1 && triggerAgrees && !macroOpposes
+    : macroAgree >= 2 && setupAgree >= 1 && !macroOpposes;
+  if (!timeframeConfirmed) {
+    const need = strategy === "SCALP"
+      ? "Scalping needs one aligned higher timeframe, one aligned setup timeframe and an aligned M5 trigger."
+      : "Swing needs two aligned higher timeframes and one aligned M30/M15 setup timeframe.";
+    return { ...empty(need + " Current readings do not meet that minimum."), setupType: selection.selected, timeframeRead: "Fresh multi-timeframe data received, but directional confirmation is incomplete.", missingConfirmations: [need], confirmations: rows.filter(row => row.direction === direction).map(row => row.timeframe + ": " + row.reason).slice(0, 4) };
+  }
+
   const confirmations = [
     ...recentPatterns.filter(p => p.direction === (decision === "BUY" ? "BULLISH" : "BEARISH")).map(p => p.detail),
     ...(decision === "BUY" && bullishSweep || decision === "SELL" && bearishSweep ? ["A recent liquidity sweep supports the selected direction."] : []),
     ...(decision === "BUY" && bullishTrend || decision === "SELL" && bearishTrend ? ["Recent market structure supports the selected direction."] : []),
     ...(decision === "BUY" && bullishFib || decision === "SELL" && bearishFib ? ["Fibonacci retracement context agrees with the selected direction."] : []),
+    (strategy === "SCALP" ? "Scalp" : "Swing") + " multi-timeframe confirmation passed.",
   ].slice(0, 6);
   if (confirmations.length < 2) return { ...empty("Fewer than two supporting observations remain after direction checks. No entry levels are issued."), setupType: selection.selected };
 
@@ -105,11 +140,11 @@ export function buildFallbackResearch(input: {
     setupType: selection.selected, decision, confidence: Math.min(65, 35 + confirmations.length * 7 + Math.min(10, selection.candidates[0]?.score ? Math.floor(selection.candidates[0].score / 15) : 0)),
     strategy, entryLow: round(entryLow), entryHigh: round(entryHigh), stopLoss: round(stopLoss),
     takeProfit1: round(targets[0]), takeProfit2: round(targets[1]), takeProfit3: round(targets[2]),
-    marketRegime: regime, timeframeRead: "Single-timeframe fallback; no fresh six-timeframe confirmation was applied.",
+    marketRegime: regime, timeframeRead: (strategy === "SCALP" ? "Scalp" : "Swing") + " multi-timeframe confirmation passed using fresh D1/H4/H1, M30/M15 and M5 readings.",
     bullishCase: decision === "BUY" ? confirmations.join(" ") : "Bullish evidence is weaker than the bearish evidence.",
     bearishCase: decision === "SELL" ? confirmations.join(" ") : "Bearish evidence is weaker than the bullish evidence.",
     rationale: "A deterministic rule-based fallback selected this direction from completed candles. Entry is a projected pullback zone, not a live executable quote.",
-    confirmations, missingConfirmations: ["A fresh multi-timeframe scan is not included in this fallback."],
+    confirmations, missingConfirmations: [],
     invalidation: decision === "BUY" ? `A completed-candle break below the structural stop area near ${priceText(stopLoss)} invalidates this idea.` : `A completed-candle break above the structural stop area near ${priceText(stopLoss)} invalidates this idea.`,
     nextChecks: ["Wait for price to revisit the projected entry zone.", "Require a completed-candle rejection before considering the setup."],
     risks: ["Rule-based fallback only; not independently backtested.", "Confidence is evidence quality, not probability of profit.", "No order is placed; verify spread, slippage and news risk separately."],
