@@ -6,3 +6,5 @@ requests>=2.32
 openai>=1.55
 python-dotenv>=1.0
 gunicorn>=23.0
+
+pytest>=8.0
