@@ -8,7 +8,7 @@ This is an independent Python implementation of the Gold AI Analyzer. It lives i
 - Plotly candlestick charts
 - Pandas / NumPy for market calculations
 - Twelve Data for server-side OHLCV data
-- Optional OpenAI research integration (to be enabled in a later phase)
+- Optional OpenAI evidence-only research commentary; deterministic engine retains control of decision and all price levels
 
 ## Implemented in this first Python build
 - Gold XAU/USD and BTC/USD selector
@@ -31,7 +31,8 @@ This is an independent Python implementation of the Gold AI Analyzer. It lives i
 2. Install: `pip install -r requirements.txt`
 3. Set environment variables on the host (never put keys in source code):
    - `TWELVE_DATA_API_KEY` (required)
-   - `OPENAI_API_KEY` (optional; AI commentary is not enabled in this initial build)
+   - `OPENAI_API_KEY` (optional; enables constrained commentary only)
+   - `OPENAI_MODEL` (optional; defaults to `gpt-5.4-mini`)
 4. Run locally: `python app.py`
 5. Open `http://localhost:8050`.
 
@@ -51,7 +52,7 @@ A manual refresh obtains six timeframe series. A short in-process cache prevents
 
 ## Important limitations in this initial build
 - The local research engine is deterministic and heuristic; it is not a proven profitable system.
-- OpenAI narrative research, historical backtesting, trade journal persistence, DXY/real-yield/news context and automated forward outcome tracking are not yet ported.
+- Historical backtesting, persistent trade journal, DXY/real-yield/news context and automated forward outcome tracking are not yet ported.
 - Pattern recognition is evidence, not a prediction.
 - Confidence is evidence quality, not probability of profit.
 - No orders are placed.
