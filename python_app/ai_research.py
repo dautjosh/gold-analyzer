@@ -25,7 +25,7 @@ def add_ai_commentary(result: dict, symbol: str, timeframe: str, mode: str) -> d
                 {"role":"system","content":"You are a cautious market research explainer. Analyze only the JSON facts supplied. Do not invent prices, indicators, news, macro data, patterns, or confirmations. Do not change the deterministic decision, strategy, entry, stop or targets. If data is missing, say so. Explain uncertainty in 2-4 short sentences. This is analysis only, not financial advice or an instruction to trade."},
                 {"role":"user","content":json.dumps(facts,default=str)}
             ],
-            max_tokens=240,
+            max_completion_tokens=240,
         )
         commentary=(completion.choices[0].message.content or "").strip()
         if not commentary:
