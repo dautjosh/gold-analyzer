@@ -9,7 +9,9 @@ from dash import Dash, Input, Output, State, dcc, html, no_update
 from flask import jsonify
 
 from market_data import fetch_candles, MarketDataError
-from analysis_engine import add_indicators, analyze
+from analysis_engine import add_indicators
+from research_engine import build_research
+from multi_timeframe import INTERVALS, read_timeframe
 
 app = Dash(__name__, title="Gold AI Analyzer • Python", suppress_callback_exceptions=True)
 server = app.server
@@ -71,11 +73,18 @@ app.layout = html.Div([
 )
 def refresh_market(n, symbol, timeframe, mode):
     try:
-        df = fetch_candles(symbol, timeframe, 300)
-        result = analyze(df, mode)
+        scans = {}
+        scan_frames = {}
+        for label, interval in INTERVALS.items():
+            frame = fetch_candles(symbol, interval, 300)
+            scan_frames[label] = frame
+            scans[label] = read_timeframe(frame)
+        selected_label = next(label for label, interval in INTERVALS.items() if interval == timeframe)
+        df = scan_frames[selected_label]
+        result = build_research(df, scans, mode)
         payload = {"candles": df.tail(300).assign(datetime=df.datetime.astype(str)).to_dict("records"),
                    "analysis": result, "symbol": symbol, "timeframe": timeframe, "mode": mode,
-                   "updated": datetime.now(timezone.utc).isoformat()}
+                   "timeframe_scans": scans, "updated": datetime.now(timezone.utc).isoformat()}
         return payload, f"FRESH • {len(df)} completed candles • Updated {datetime.now(timezone.utc).strftime('%H:%M:%S UTC')}", ""
     except (MarketDataError, Exception) as exc:
         return no_update, "DATA UNAVAILABLE", html.Div(str(exc), className="error")
@@ -109,7 +118,7 @@ def render_market(data):
     colour = "#40d99a" if decision == "BUY" else "#ff718b" if decision == "SELL" else "#f5c96a"
     details = [html.Div([html.Div("LOCAL RESEARCH ENGINE",className="eyebrow"), html.H2(decision,style={"color":colour}),
         html.P(a.get("reason",""))])]
-    if decision in ("BUY","SELL"):
+    if decision in ("BUY","SELL") and "entry_low" in a:
         details.append(html.Div([
             metric("ENTRY ZONE",f"{a['entry_low']:.2f} – {a['entry_high']:.2f}"),
             metric("STOP LOSS",f"{a['stop_loss']:.2f}"),
@@ -119,12 +128,16 @@ def render_market(data):
         ],className="metrics-grid"))
         details.append(html.P(f"Evidence confidence: {a['confidence']}% • Not a probability of profit.",className="muted"))
     else:
-        details.append(html.P("No entry, stop or targets are issued while evidence is mixed.",className="muted"))
+        details.append(html.P(a.get("reason","No setup confirmed. Entry, stop and targets are withheld until confirmation."),className="muted"))
     details.append(html.P("Rule-based analysis • Not independently backtested • No orders are placed.",className="disclaimer"))
     indicators = html.Ul([html.Li(f"EMA 20: {x.ema20.iloc[-1]:.2f}"),html.Li(f"EMA 50: {x.ema50.iloc[-1]:.2f}"),
         html.Li(f"EMA 200: {x.ema200.iloc[-1]:.2f}"),html.Li(f"RSI 14: {a.get('rsi',0):.1f}"),
-        html.Li(f"ATR 14: {a.get('atr',0):.2f}")])
-    patterns = html.Ul([html.Li(f"{p['name']} • {p['direction']} • {p['strength']}") for p in a.get("patterns",[])]) if a.get("patterns") else html.P("No completed-candle pattern met the current recognition rules.",className="muted")
+        html.Li(f"ATR 14: {a.get('atr',0):.2f}"),
+        html.Li(f"Structure trend: {a.get('market_regime', (a.get('smc') or {}).get('trend','Not confirmed'))}"),
+        html.Li(f"Adaptive strategy: {a.get('strategy','WAIT_FOR_CONFIRMATION')}"),
+        html.Li(f"Fibonacci: {(a.get('fibonacci') or {}).get('retracement_status','Unavailable')}"),
+        html.Li('Timeframe scan: ' + ', '.join(k + ' ' + v for k,v in data.get('timeframe_scans',{}).items()))])
+    patterns = html.Ul([html.Li(f"{p['name']} • {p['direction']} • {p.get('strength','evidence')}") for p in a.get("patterns",[])]) if a.get("patterns") else html.P("No completed-candle pattern met the current recognition rules.",className="muted")
     return fig, metrics, card(details), indicators, patterns
 
 
