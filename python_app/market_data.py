@@ -43,6 +43,14 @@ def fetch_candles(symbol: str = "XAU/USD", interval: str = "15min", outputsize: 
     frame["datetime"] = pd.to_datetime(frame["datetime"], utc=True, errors="coerce")
     frame = frame.dropna(subset=["datetime", "open", "high", "low", "close"])
     frame = frame.sort_values("datetime").drop_duplicates("datetime").reset_index(drop=True)
+    # Provider timestamps mark candle opens. Exclude the still-forming final bar.
+    duration = {"5min": pd.Timedelta(minutes=5), "15min": pd.Timedelta(minutes=15),
+                "30min": pd.Timedelta(minutes=30), "1h": pd.Timedelta(hours=1),
+                "4h": pd.Timedelta(hours=4), "1day": pd.Timedelta(days=1)}.get(interval)
+    if duration is None:
+        raise MarketDataError("Unsupported interval: " + interval)
+    now = pd.Timestamp.now(tz="UTC")
+    frame = frame.loc[frame["datetime"] + duration <= now].reset_index(drop=True)
     if len(frame) < 50:
         raise MarketDataError(f"Only {len(frame)} valid candles received; at least 50 are required.")
     _CACHE[cache_key] = (time.monotonic(), frame.copy())
