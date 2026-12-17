@@ -46,7 +46,24 @@ def detect_patterns(df: pd.DataFrame) -> list[dict]:
             patterns.append({"name": "Completed range breakout", "direction": "BULLISH", "strength": "Moderate"})
         elif b.close < recent.low.min():
             patterns.append({"name": "Completed range breakdown", "direction": "BEARISH", "strength": "Moderate"})
-    return patterns
+    q = df.iloc[-60:-3].reset_index(drop=True)
+    if len(q) >= 10 and pd.notna(df.iloc[-1].atr):
+        atr = float(df.iloc[-1].atr)
+        troughs = [(i,float(q.low.iloc[i])) for i in range(1,len(q)-1) if q.low.iloc[i] <= q.low.iloc[i-1] and q.low.iloc[i] <= q.low.iloc[i+1]]
+        peaks = [(i,float(q.high.iloc[i])) for i in range(1,len(q)-1) if q.high.iloc[i] >= q.high.iloc[i-1] and q.high.iloc[i] >= q.high.iloc[i+1]]
+        if len(troughs)>=2:
+            p1,p2=troughs[-2:]
+            if p2[0]-p1[0]>=3 and abs(p1[1]-p2[1])<=atr*.25:
+                neckline=float(q.high.iloc[p1[0]:p2[0]+1].max())
+                if b.close>neckline+atr*.05:
+                    patterns.append({"name":"Confirmed double bottom","direction":"BULLISH","strength":"Moderate"})
+        if len(peaks)>=2:
+            p1,p2=peaks[-2:]
+            if p2[0]-p1[0]>=3 and abs(p1[1]-p2[1])<=atr*.25:
+                neckline=float(q.low.iloc[p1[0]:p2[0]+1].min())
+                if b.close<neckline-atr*.05:
+                    patterns.append({"name":"Confirmed double top","direction":"BEARISH","strength":"Moderate"})
+    return patterns}
 
 
 def analyze(df: pd.DataFrame, mode: str = "SCALP") -> dict:
