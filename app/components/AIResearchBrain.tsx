@@ -56,8 +56,10 @@ export default function AIResearchBrain({ instrument, timeframe, multiTimeframe 
       if (ai.status === 402 && payload.code === "INSUFFICIENT_API_CREDITS") {
         const fallback = buildFallbackResearch({
           candles: closed, indicators, smc, fibonacci, strategy,
-          regime: "Regime read from completed candles; AI unavailable",
+          regime: smc.trend + " structure; AI unavailable",
           maxSignalAgeSeconds: seconds[timeframe] * 6,
+          multiTimeframe,
+          nowMs: Date.now(),
         });
         setResult(fallback);
         setError("OpenAI credits are exhausted. Showing the local rule-based fallback instead; no AI forecast was generated.");
