@@ -12,20 +12,22 @@ def analyze_structure(df: pd.DataFrame, atr: float) -> dict:
         if c.high >= w.high.max() and (w.high == c.high).sum()==1: highs.append((i,float(c.high)))
         if c.low <= w.low.min() and (w.low == c.low).sum()==1: lows.append((i,float(c.low)))
     events=[]; last_high=None; last_low=None; trend="RANGING"
+    previous_close=None
     for i in range(radius,len(x)):
         known_high=[p for p in highs if p[0]+radius < i]
         known_low=[p for p in lows if p[0]+radius < i]
         if known_high: last_high=known_high[-1]
         if known_low: last_low=known_low[-1]
         c=x.iloc[i]
-        if last_high and c.close > last_high[1]+atr*.05:
+        # A structure break is recorded only on the candle that crosses a
+        # confirmed swing level, not on every later candle that remains beyond it.
+        if last_high and previous_close is not None and previous_close <= last_high[1]+atr*.05 and c.close > last_high[1]+atr*.05:
             kind="BOS" if trend in ("BULLISH","RANGING") else "CHoCH"; trend="BULLISH"
-            if not events or events[-1]["time"] != str(c.datetime):
-                events.append({"type":kind,"direction":"BULLISH","price":last_high[1],"time":str(c.datetime)})
-        elif last_low and c.close < last_low[1]-atr*.05:
+            events.append({"type":kind,"direction":"BULLISH","price":last_high[1],"time":str(c.datetime)})
+        elif last_low and previous_close is not None and previous_close >= last_low[1]-atr*.05 and c.close < last_low[1]-atr*.05:
             kind="BOS" if trend in ("BEARISH","RANGING") else "CHoCH"; trend="BEARISH"
-            if not events or events[-1]["time"] != str(c.datetime):
-                events.append({"type":kind,"direction":"BEARISH","price":last_low[1],"time":str(c.datetime)})
+            events.append({"type":kind,"direction":"BEARISH","price":last_low[1],"time":str(c.datetime)})
+        previous_close=float(c.close)
     if len(x)>=30:
         net=float(x.close.iloc[-1]-x.close.iloc[-21]); span=float(x.high.iloc[-20:].max()-x.low.iloc[-20:].min())
         if span>0 and abs(net)<span*.18: trend="RANGING"
