@@ -115,7 +115,7 @@ def render_market(data):
         hovermode="x unified")
     price = f"{a.get('last_price', x.close.iloc[-1]):,.2f}"
     metrics = [metric("LAST PRICE",price,data["symbol"]), metric("RSI 14",f"{a.get('rsi',0):.1f}","Momentum context"),
-        metric("ATR 14",f"{a.get('atr',0):.2f}","Volatility measure"), metric("MARKET BIAS",a["decision"],a.get("trend","Trend unavailable"))]
+        metric("ATR 14",f"{a.get('atr',0):.2f}","Volatility measure"), metric("MARKET BIAS",a["decision"],a.get("market_regime",(a.get("smc") or {}).get("trend","Trend unavailable")) )]
     decision = a["decision"]
     colour = "#40d99a" if decision == "BUY" else "#ff718b" if decision == "SELL" else "#f5c96a"
     details = [html.Div([html.Div("PYTHON RESEARCH ENGINE",className="eyebrow"), html.H2(decision,style={"color":colour}),
