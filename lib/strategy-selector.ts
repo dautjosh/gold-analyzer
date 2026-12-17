@@ -21,9 +21,19 @@ export function detectPricePatterns(c:Candle[],atr:number):PatternEvidence[]{
  const w=c.slice(-21,-1),hi=Math.max(...w.map(z=>z.high)),lo=Math.min(...w.map(z=>z.low));
  if(x.close>hi+atr*.05)add("RANGE_BREAKOUT_UP","BULLISH","MODERATE","Completed close above prior 20-bar range; retest preferred.");
  if(x.close<lo-atr*.05)add("RANGE_BREAKOUT_DOWN","BEARISH","MODERATE","Completed close below prior 20-bar range; retest preferred.");
- const q=c.slice(-60,-3),hs=q.map(z=>z.high).sort((a,b)=>b-a).slice(0,2),ls=q.map(z=>z.low).sort((a,b)=>a-b).slice(0,2);
- if(hs.length===2&&Math.abs(hs[0]-hs[1])<=atr*.25&&x.close<hs[0]-atr*.2)add("DOUBLE_TOP","BEARISH","LOW","Possible double top; neckline confirmation required.");
- if(ls.length===2&&Math.abs(ls[0]-ls[1])<=atr*.25&&x.close>ls[0]+atr*.2)add("DOUBLE_BOTTOM","BULLISH","LOW","Possible double bottom; neckline confirmation required.");
+ const q=c.slice(-60,-3);
+ const troughs=q.map((z,i)=>({i,price:z.low})).filter(v=>v.i>0&&v.i<q.length-1&&v.price<=q[v.i-1].low&&v.price<=q[v.i+1].low);
+ const peaks=q.map((z,i)=>({i,price:z.high})).filter(v=>v.i>0&&v.i<q.length-1&&v.price>=q[v.i-1].high&&v.price>=q[v.i+1].high);
+ const bottomPair=troughs.length>=2?troughs.slice(-2):[];
+ if(bottomPair.length===2&&bottomPair[1].i-bottomPair[0].i>=3&&Math.abs(bottomPair[0].price-bottomPair[1].price)<=atr*.25){
+   const neckline=Math.max(...q.slice(bottomPair[0].i,bottomPair[1].i+1).map(z=>z.high));
+   if(x.close>neckline+atr*.05)add("DOUBLE_BOTTOM","BULLISH","MODERATE","Two similar swing lows with a completed close above the intervening neckline.");
+ }
+ const topPair=peaks.length>=2?peaks.slice(-2):[];
+ if(topPair.length===2&&topPair[1].i-topPair[0].i>=3&&Math.abs(topPair[0].price-topPair[1].price)<=atr*.25){
+   const neckline=Math.min(...q.slice(topPair[0].i,topPair[1].i+1).map(z=>z.low));
+   if(x.close<neckline-atr*.05)add("DOUBLE_TOP","BEARISH","MODERATE","Two similar swing highs with a completed close below the intervening neckline.");
+ }
  return out.slice(0,8);
 }
 export function selectAdaptiveStrategy(i:{candles:Candle[];atr:number;smc:SMCAnalysis;fibonacci:FibonacciAnalysis;regime:string;maxSignalAgeSeconds?:number}):StrategySelection{
