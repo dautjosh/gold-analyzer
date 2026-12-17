@@ -4,6 +4,10 @@ from __future__ import annotations
 import os
 import requests
 import pandas as pd
+import time
+
+_CACHE: dict[tuple[str, str, int], tuple[float, pd.DataFrame]] = {}
+_CACHE_TTL_SECONDS = 60
 
 BASE_URL = "https://api.twelvedata.com/time_series"
 
@@ -13,6 +17,10 @@ class MarketDataError(RuntimeError):
 
 
 def fetch_candles(symbol: str = "XAU/USD", interval: str = "15min", outputsize: int = 300) -> pd.DataFrame:
+    cache_key = (symbol, interval, outputsize)
+    cached = _CACHE.get(cache_key)
+    if cached and time.monotonic() - cached[0] < _CACHE_TTL_SECONDS:
+        return cached[1].copy()
     api_key = os.getenv("TWELVE_DATA_API_KEY", "").strip()
     if not api_key:
         raise MarketDataError("TWELVE_DATA_API_KEY is not configured on the Python host.")
@@ -37,4 +45,5 @@ def fetch_candles(symbol: str = "XAU/USD", interval: str = "15min", outputsize: 
     frame = frame.sort_values("datetime").drop_duplicates("datetime").reset_index(drop=True)
     if len(frame) < 50:
         raise MarketDataError(f"Only {len(frame)} valid candles received; at least 50 are required.")
+    _CACHE[cache_key] = (time.monotonic(), frame.copy())
     return frame
