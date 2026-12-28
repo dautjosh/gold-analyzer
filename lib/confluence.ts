@@ -16,8 +16,10 @@ export type ConfluenceAnalysis = {
   warnings: string[];
   explanation: string;
 };
-type Timeframe = "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
-const TIMEFRAME_SECONDS: Record<Timeframe, number> = { M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
+type Timeframe = "W1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
+const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
+  W1: 604800, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400,
+};
 
 function unavailable(reason: string): ConfluenceAnalysis {
   return { status:"INSUFFICIENT_DATA", bias:"NEUTRAL", action:"WAIT", confirmedCategories:0,
