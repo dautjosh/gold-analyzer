@@ -1,7 +1,7 @@
 import type { MarketIntelligence } from "./market-intelligence";
 import type { ConfluenceAnalysis } from "./confluence";
 
-export type ResearchTimeframe = "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
+export type ResearchTimeframe = "W1" | "D1" | "H4" | "H1" | "M30" | "M15" | "M5";
 export type Direction = "BULLISH" | "BEARISH" | "NEUTRAL";
 
 export type TimeframeResearch = {
@@ -15,13 +15,16 @@ export type MultiTimeframeAnalysis = {
   status: "READY" | "INCOMPLETE";
   bias: Direction;
   decision: "BUY_BIAS" | "SELL_BIAS" | "WAIT";
-  phase: "ALIGNED" | "WAITING_FOR_SETUP" | "WAITING_FOR_TRIGGER" | "CONFLICT" | "INSUFFICIENT_DATA";
+  phase: "ALIGNED" | "WAITING_FOR_TRIGGER" | "CONFLICT" | "INSUFFICIENT_DATA";
+  anchorTimeframe: "W1" | "D1" | null;
   higherTimeframeAgreement: number;
   setupTimeframeAgreement: number;
   triggerConfirmed: boolean;
+  path: string[];
+  conflicts: string[];
   rows: Array<{
     timeframe: ResearchTimeframe;
-    role: "MACRO" | "SETUP" | "TRIGGER";
+    role: "ANCHOR" | "CONTEXT" | "SETUP" | "TRIGGER";
     direction: Direction;
     confirmed: boolean;
     reason: string;
@@ -30,142 +33,93 @@ export type MultiTimeframeAnalysis = {
   explanation: string;
 };
 
-const REQUIRED: ResearchTimeframe[] = ["D1", "H4", "H1", "M30", "M15", "M5"];
-const ROLE: Record<ResearchTimeframe, "MACRO" | "SETUP" | "TRIGGER"> = {
-  D1: "MACRO",
-  H4: "MACRO",
-  H1: "MACRO",
-  M30: "SETUP",
-  M15: "SETUP",
-  M5: "TRIGGER",
+const HIERARCHY: ResearchTimeframe[] = ["W1", "D1", "H4", "H1", "M30", "M15", "M5"];
+const ROLE: Record<ResearchTimeframe, "ANCHOR" | "CONTEXT" | "SETUP" | "TRIGGER"> = {
+  W1: "ANCHOR", D1: "CONTEXT", H4: "CONTEXT", H1: "CONTEXT",
+  M30: "SETUP", M15: "SETUP", M5: "TRIGGER",
 };
 
 function confirmedDirection(research: TimeframeResearch | undefined): Direction {
-  if (!research ||
-      research.intelligence.status !== "READY" ||
+  if (!research || research.intelligence.status !== "READY" ||
       research.confluence.status !== "READY") return "NEUTRAL";
-
-  const intelligenceAction = research.intelligence.action;
-  const confluenceAction = research.confluence.action;
-  const intelligenceDirection: Direction =
-    intelligenceAction === "BUY_BIAS" ? "BULLISH" :
-    intelligenceAction === "SELL_BIAS" ? "BEARISH" : "NEUTRAL";
-  const confluenceDirection: Direction =
-    confluenceAction === "BUY_BIAS" ? "BULLISH" :
-    confluenceAction === "SELL_BIAS" ? "BEARISH" : "NEUTRAL";
-
-  // Both independent engines must qualify the same direction.
-  return intelligenceDirection !== "NEUTRAL" &&
-    intelligenceDirection === confluenceDirection
-      ? intelligenceDirection
-      : "NEUTRAL";
+  const action = research.confluence.action;
+  return action === "BUY_BIAS" ? "BULLISH" :
+    action === "SELL_BIAS" ? "BEARISH" : "NEUTRAL";
 }
 
-export function analyzeMultiTimeframe(
-  input: TimeframeResearch[]
-): MultiTimeframeAnalysis {
+/**
+ * Every timeframe keeps its own independent reading. The top-down path is a
+ * permission layer: neutral/unavailable steps are skipped, opposing directional
+ * readings are conflicts, and the M5 trigger must agree before a final bias.
+ */
+export function analyzeMultiTimeframe(input: TimeframeResearch[]): MultiTimeframeAnalysis {
   const byTimeframe = new Map(input.map(item => [item.timeframe, item]));
-  const duplicates = input
-    .map(item => item.timeframe)
+  const duplicates = input.map(item => item.timeframe)
     .filter((timeframe, index, all) => all.indexOf(timeframe) !== index);
-  const missing = REQUIRED.filter(timeframe => !byTimeframe.has(timeframe));
-  const rows = REQUIRED.map(timeframe => {
+
+  const rows = HIERARCHY.map(timeframe => {
     const research = byTimeframe.get(timeframe);
     const direction = confirmedDirection(research);
     return {
-      timeframe,
-      role: ROLE[timeframe],
-      direction,
+      timeframe, role: ROLE[timeframe], direction,
       confirmed: direction !== "NEUTRAL",
-      reason: !research
-        ? "No timeframe data returned."
-        : research.intelligence.status !== "READY" || research.confluence.status !== "READY"
-          ? "Indicator or confluence calculation is unavailable."
-          : direction !== "NEUTRAL"
-            ? "Market intelligence and confluence agree."
-            : `Not aligned: ${(research.confluence.categories ?? []).filter(category => category.direction === "NEUTRAL").map(category => category.name).join(", ") || "independent engines disagree"} neutral; ${research.confluence.confirmedCategories}/5 categories confirmed. ${research.confluence.explanation}`,
+      reason: !research ? "No fresh data; independent reading unavailable." :
+        research.intelligence.status !== "READY" || research.confluence.status !== "READY"
+          ? "Fresh independent reading unavailable; skipped in the hierarchy."
+          : direction !== "NEUTRAL" ? "Independent timeframe direction confirmed."
+          : "Neutral local reading; retained as neutral context, not a failure.",
     };
   });
 
   const warnings: string[] = [];
-  if (missing.length) warnings.push(`Missing timeframe data: ${missing.join(", ")}.`);
   if (duplicates.length) warnings.push(`Duplicate timeframe data: ${[...new Set(duplicates)].join(", ")}.`);
 
-  const macro = rows.filter(row => row.role === "MACRO");
-  const setup = rows.filter(row => row.role === "SETUP");
-  const trigger = rows.find(row => row.role === "TRIGGER");
+  const weekly = rows.find(row => row.timeframe === "W1")!;
+  const daily = rows.find(row => row.timeframe === "D1")!;
+  const anchor = weekly.direction !== "NEUTRAL" ? weekly : daily.direction !== "NEUTRAL" ? daily : null;
+  const anchorTimeframe = anchor?.timeframe === "W1" ? "W1" : anchor ? "D1" : null;
+  const bias: Direction = anchor?.direction ?? "NEUTRAL";
 
-  const bullishMacro = macro.filter(row => row.direction === "BULLISH").length;
-  const bearishMacro = macro.filter(row => row.direction === "BEARISH").length;
-  const higherTimeframeAgreement = Math.max(bullishMacro, bearishMacro);
-  const macroBias: Direction =
-    bullishMacro > bearishMacro ? "BULLISH" :
-    bearishMacro > bullishMacro ? "BEARISH" : "NEUTRAL";
-
-  const bullishSetup = setup.filter(row => row.direction === "BULLISH").length;
-  const bearishSetup = setup.filter(row => row.direction === "BEARISH").length;
-  const setupTimeframeAgreement = Math.max(bullishSetup, bearishSetup);
-  const setupBias: Direction =
-    bullishSetup > bearishSetup ? "BULLISH" :
-    bearishSetup > bullishSetup ? "BEARISH" : "NEUTRAL";
-
-  const triggerConfirmed = !!trigger && trigger.direction !== "NEUTRAL";
-  const complete = missing.length === 0 && duplicates.length === 0;
-
-  if (!complete) {
-    warnings.push("A complete six-timeframe assessment is required; no directional conclusion is issued.");
-  }
-  if (bullishMacro > 0 && bearishMacro > 0) {
-    warnings.push("Higher timeframes contain opposing qualified directions.");
-  }
-  if (macroBias === "NEUTRAL" || higherTimeframeAgreement < 2) {
-    warnings.push("At least two of D1, H4 and H1 must independently confirm the same direction.");
-  }
-  if (setupBias !== "NEUTRAL" && macroBias !== "NEUTRAL" && setupBias !== macroBias) {
-    warnings.push("M30/M15 setup direction conflicts with the higher-timeframe bias.");
-  }
-  if (setupTimeframeAgreement < 1 || setupBias === "NEUTRAL") {
-    warnings.push("At least one of M30 or M15 must confirm the higher-timeframe direction.");
-  }
-  if (!triggerConfirmed || trigger?.direction !== macroBias) {
-    warnings.push("M5 has not confirmed the higher-timeframe direction; wait for entry timing.");
+  const path: string[] = [];
+  const conflicts: string[] = [];
+  if (anchor) {
+    let reachedAnchor = false;
+    for (const row of rows) {
+      if (row.timeframe === anchor.timeframe) reachedAnchor = true;
+      if (!reachedAnchor || row.direction === "NEUTRAL") continue;
+      path.push(row.timeframe);
+      if (row.direction !== bias) conflicts.push(`${row.timeframe} opposes ${anchor.timeframe}`);
+    }
   }
 
-  const macroConflict = bullishMacro > 0 && bearishMacro > 0;
-  const setupConflict = setupBias !== "NEUTRAL" && macroBias !== "NEUTRAL" && setupBias !== macroBias;
-  const aligned =
-    complete &&
-    macroBias !== "NEUTRAL" &&
-    higherTimeframeAgreement >= 2 &&
-    !macroConflict &&
-    !setupConflict &&
-    setupBias === macroBias &&
-    setupTimeframeAgreement >= 1;
+  const setupRows = rows.filter(row => row.role === "SETUP");
+  const setupTimeframeAgreement = setupRows.filter(row => row.direction === bias && bias !== "NEUTRAL").length;
+  const higherTimeframeAgreement = rows.filter(row =>
+    (row.role === "ANCHOR" || row.role === "CONTEXT") && row.direction === bias && bias !== "NEUTRAL"
+  ).length;
+  const trigger = rows.find(row => row.timeframe === "M5")!;
+  const triggerConfirmed = bias !== "NEUTRAL" && trigger.direction === bias;
+  const incomplete = duplicates.length > 0;
 
-  const decision = aligned && triggerConfirmed && trigger?.direction === macroBias
-    ? macroBias === "BULLISH" ? "BUY_BIAS" : "SELL_BIAS"
-    : "WAIT";
+  if (!anchor) warnings.push("W1 and D1 have no confirmed directional anchor; local timeframe readings remain available independently.");
+  if (conflicts.length) warnings.push(`Top-down conflict: ${conflicts.join("; ")}. Wait for the lower timeframe to resolve.`);
+  if (!triggerConfirmed) warnings.push("M5 has not confirmed the higher-timeframe direction; wait for an entry trigger.");
+  if (anchorTimeframe === "D1") warnings.push("W1 is neutral or unavailable; D1 is being used as the directional anchor.");
 
-  const phase: MultiTimeframeAnalysis["phase"] =
-    !complete ? "INSUFFICIENT_DATA" :
-    macroConflict || setupConflict ? "CONFLICT" :
-    !aligned ? "WAITING_FOR_SETUP" :
-    !triggerConfirmed || trigger?.direction !== macroBias ? "WAITING_FOR_TRIGGER" :
-    "ALIGNED";
+  const decision = !incomplete && anchor && conflicts.length === 0 && triggerConfirmed
+    ? bias === "BULLISH" ? "BUY_BIAS" : "SELL_BIAS" : "WAIT";
+  const phase: MultiTimeframeAnalysis["phase"] = !anchor ? "INSUFFICIENT_DATA" :
+    conflicts.length ? "CONFLICT" : !triggerConfirmed ? "WAITING_FOR_TRIGGER" : "ALIGNED";
 
   return {
-    generatedAt: Date.now(),
-    status: complete ? "READY" : "INCOMPLETE",
-    bias: aligned ? macroBias : "NEUTRAL",
-    decision,
-    phase,
-    higherTimeframeAgreement,
-    setupTimeframeAgreement,
-    triggerConfirmed: triggerConfirmed && trigger?.direction === macroBias,
-    rows,
-    warnings,
+    generatedAt: Date.now(), status: incomplete ? "INCOMPLETE" : "READY",
+    bias, decision, phase, anchorTimeframe, higherTimeframeAgreement,
+    setupTimeframeAgreement, triggerConfirmed: triggerConfirmed && conflicts.length === 0,
+    path, conflicts, rows, warnings,
     explanation: decision === "WAIT"
-      ? "The six-timeframe evidence is incomplete or not fully aligned. No entry bias is issued; wait for the missing confirmation."
-      : `${macroBias} direction is independently confirmed by higher, setup and entry timeframes. This remains research guidance, not an execution instruction.`,
+      ? conflicts.length
+        ? "The higher-timeframe direction is available, but a lower timeframe opposes it. Keep the independent readings visible and wait for resolution."
+        : "Independent timeframe readings are available where data is fresh. The entry trigger has not yet confirmed the higher-timeframe direction."
+      : `${bias} direction is anchored by ${anchorTimeframe} and confirmed by the M5 trigger along the sequential top-down path. Research only; no orders are placed.`,
   };
 }
